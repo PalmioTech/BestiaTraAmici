@@ -17,8 +17,9 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 
     <link rel="preload" href="fonts/sansita-900.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="style.css" />
-    <script src="script.js" defer></script>
+    <!-- A ogni rilascio aumenta ?v= qui e in sw.js, così nessuno vede file vecchi mescolati ai nuovi -->
+    <link rel="stylesheet" href="style.css?v=3" />
+    <script src="script.js?v=3" defer></script>
 </head>
 <body>
 <!-- Il piatto sta fuori da #view: nessuna schermata può coprirlo -->

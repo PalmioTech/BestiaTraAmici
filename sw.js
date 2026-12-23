@@ -1,10 +1,11 @@
-// A ogni rilascio cambia il numero: i telefoni scaricano i file nuovi.
-const CACHE = 'bestia-v2';
+// A ogni rilascio aumenta il numero qui e in index.html (?v=): i telefoni scaricano i file nuovi.
+const V = 3;
+const CACHE = `bestia-v${V}`;
 const ASSETS = [
     './',
     './index.html',
-    './style.css',
-    './script.js',
+    `./style.css?v=${V}`,
+    `./script.js?v=${V}`,
     './manifest.webmanifest',
     './fonts/sansita-900.woff2',
     './fonts/asap.woff2',
@@ -34,8 +35,8 @@ self.addEventListener('fetch', (e) => {
     if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
 
     e.respondWith((async () => {
-        const cached = await caches.match(req, { ignoreSearch: true });
-        const network = fetch(req).then(async (res) => {
+        const cached = await caches.match(req, { ignoreSearch: req.mode === 'navigate' });
+        const network = fetch(req, { cache: 'no-cache' }).then(async (res) => {
             if (res.ok) {
                 const copy = res.clone();
                 const c = await caches.open(CACHE);
