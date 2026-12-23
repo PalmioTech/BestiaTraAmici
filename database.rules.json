@@ -1,0 +1,17 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "partite": {
+      "$id": {
+        ".read": "$id.length >= 20",
+        ".write": "auth != null && $id.length >= 20 && (!data.exists() || data.child('owner').val() === auth.uid) && (!newData.exists() || newData.child('owner').val() === auth.uid)",
+        ".validate": "newData.hasChildren(['owner', 'at', 'dati'])",
+        "owner": { ".validate": "newData.isString()" },
+        "at": { ".validate": "newData.val() === now" },
+        "dati": { ".validate": "newData.isString() && newData.val().length < 200000" },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}

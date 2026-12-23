@@ -47,11 +47,27 @@ const currentDealer = () => state.players[state.dealerIndex % state.players.leng
 const canEditPlayers = () => !state.round.active && cents(state.pot) === 0;
 
 // ===== Salvataggio =====
+const WATCHING = Boolean(Viewer.id); // aperta dal QR: si guarda soltanto
+
+// Quello che vede chi segue la partita
+const liveData = () => ({
+    players: state.players.map(({ id, name }) => ({ id, name })),
+    gone: state.gone.map(({ id, name }) => ({ id, name })),
+    pot: state.pot,
+    hands: state.hands,
+    locked: state.locked,
+    gameStake: state.gameStake,
+    dealerIndex: state.dealerIndex,
+    playing: state.round.active ? entities().map(e => e.memberIds) : null
+});
+
 function save() {
+    if (WATCHING) return; // la partita salvata su questo telefono non si tocca
     const { players, gone, pot, hands, history, locked, gameStake, dealerIndex, round, view } = state;
     try {
         localStorage.setItem(LS_KEY, JSON.stringify({ players, gone, pot, hands, history, locked, gameStake, dealerIndex, round, view }));
     } catch { /* memoria piena o navigazione privata: si gioca lo stesso */ }
+    Host.publish(liveData());
 }
 
 function load() {
@@ -324,7 +340,8 @@ function renderPot() {
     $('pot').style.setProperty('--digits', text.length);
     $('potDealer').textContent = state.locked && dealer ? `Fa le carte ${dealer.name}` : '';
 
-    if (!state.locked) $('potNote').textContent = 'La partita non è ancora iniziata.';
+    if (WATCHING && !watched) $('potNote').textContent = '';
+    else if (!state.locked) $('potNote').textContent = 'La partita non è ancora iniziata.';
     else if (pot === 0) $('potNote').textContent = `La prossima mano parte da ${euro(stake)}.`;
     else {
         const [first, , last] = trickValues(pot);
@@ -356,6 +373,95 @@ const installHint = () => !isIOS || isInstalled ? '' : `
         <h3>Usala come un’app</h3>
         <p>Tocca Condividi, poi “Aggiungi alla schermata Home”. Fallo prima di iniziare: l’app installata parte da una partita vuota.</p>
     </div>`;
+
+// ===== Condivisione in diretta =====
+const shareLabel = () => ({ live: 'In diretta', waiting: 'In attesa di rete', connecting: 'Mi collego…', error: 'Codice scaduto' }[Host.status] || 'Condividi');
+const shareStatus = () => Host.status === 'live' ? 'In diretta: ogni mano arriva subito a chi guarda.'
+    : Host.status === 'waiting' ? 'Manca la rete. Continuate a giocare: chi guarda si aggiorna appena torna.'
+    : 'Mi collego…';
+const shareButton = () => liveReady()
+    ? `<button type="button" data-act="share" id="shareBtn" class="live" data-status="${Host.status}">${shareLabel()}</button>` : '';
+
+Host.onStatus = () => {
+    const b = $('shareBtn');
+    if (b) { b.textContent = shareLabel(); b.dataset.status = Host.status; }
+    if ($('shareStatus') && Host.status !== 'error') $('shareStatus').textContent = shareStatus();
+    else if (state.view === 'share' && Host.status === 'error') render();
+};
+
+function qrSvg(text) {
+    const qr = qrcode(0, 'M');
+    qr.addData(text);
+    qr.make();
+    const n = qr.getModuleCount(), q = 4; // q = bordo bianco richiesto dai lettori
+    let d = '';
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) d += `M${x + q} ${y + q}h1v1h-1z`;
+    return `<svg viewBox="0 0 ${n + 2 * q} ${n + 2 * q}" role="img" aria-label="Codice QR per seguire la partita" shape-rendering="crispEdges"><path fill="#fff" d="M0 0h${n + 2 * q}v${n + 2 * q}H0z"/><path d="${d}"/></svg>`;
+}
+
+async function shareStart() {
+    const done = Host.start(liveData());
+    render();
+    if (!await done) message = 'Non riesco a collegarmi. Controlla la rete e riprova.';
+    if (state.view === 'share') render(true);
+}
+async function shareSend() {
+    const url = Host.link();
+    try {
+        if (navigator.share) return await navigator.share({ title: 'Bestia in diretta', url });
+        await navigator.clipboard.writeText(url);
+        message = 'Link copiato.';
+    } catch (e) {
+        if (e.name === 'AbortError') return; // ha chiuso il menu di condivisione
+        message = `Copia questo link: ${url}`;
+    }
+    render();
+}
+async function shareStop() {
+    try { await Host.stop(); } catch { message = 'Serve la rete per interrompere la condivisione. Riprova tra poco.'; }
+    render(true);
+}
+
+// ----- Chi guarda -----
+let watched = false;      // è arrivata almeno una volta la partita?
+let playing = null;       // chi sta giocando la mano in corso
+let watchedAt = null;
+
+const watchBadge = () => {
+    const at = watchedAt?.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+    const text = { live: 'In diretta', ended: 'Condivisione terminata' }[Viewer.status] || `Senza rete dalle ${at}`;
+    return `<p class="live" data-status="${Viewer.status}" role="status">${text}</p>`;
+};
+const watchPlaying = () => {
+    if (!state.locked) return '<p class="intro">La partita sta per iniziare.</p>';
+    if (!playing) return '';
+    if (!playing.length) return '<p class="intro">Mano in corso: si decide chi gioca.</p>';
+    return `<p class="intro">Mano in corso. ${playing.length === 1 ? 'Gioca' : 'Giocano'}: ${playing.map(ids => esc(joinNames(ids)) + (ids.length > 1 ? ' (insieme)' : '')).join(', ')}.</p>`;
+};
+const watchWaiting = () => Viewer.status === 'ended'
+    ? screen('Partita non trovata', 'La condivisione è stata interrotta o il link non è completo. Chiedi un codice nuovo a chi segna i punti.', '',
+        btn('leaveWatch', 'Apri il contatore', 'main'))
+    : screen('Mi collego alla partita…', 'Se ci mette troppo, controlla la rete.', '', '');
+
+function startWatching() {
+    state.view = 'game';
+    Viewer.onChange = data => {
+        if (data) {
+            Object.assign(state, {
+                players: data.players, gone: data.gone, pot: data.pot, hands: data.hands,
+                locked: data.locked, gameStake: data.gameStake, dealerIndex: data.dealerIndex
+            });
+            playing = data.playing;
+            watched = true;
+            recomputeTotals();
+        }
+        if (Viewer.status !== 'lost') watchedAt = new Date();
+        render();
+    };
+    if (liveReady()) Viewer.start();
+    else Viewer.status = 'ended';
+    render();
+}
 
 // ===== Schermate =====
 const btn = (act, label, cls = '', extra = '') => `<button type="button" data-act="${act}" class="${cls}" ${extra}>${label}</button>`;
@@ -412,23 +518,29 @@ const views = {
         ${btn('startGame', 'Inizia la partita', 'main', state.players.length < 2 ? 'disabled' : '')}`),
 
     game: () => {
+        if (WATCHING && !watched) return watchWaiting();
         const dealer = currentDealer();
         const row = p => `<li class="${p === dealer ? 'dealer' : ''}">
             <span>${esc(p.name)}${p === dealer ? '<small>fa le carte</small>' : ''}${state.gone.includes(p) ? '<small>ha lasciato</small>' : ''}</span>
             <b class="${tone(cents(p.total))}">${signed(cents(p.total))}</b></li>`;
         return `
         <div class="body">
-            <h2 tabindex="-1">Punteggio</h2>
+            <div class="title-row">
+                <h2 tabindex="-1">Punteggio</h2>
+                ${WATCHING ? watchBadge() : shareButton()}
+            </div>
+            ${WATCHING ? watchPlaying() : ''}
             <ul class="scores">${everyone().map(row).join('')}</ul>
             ${historyTable()}
-            ${btn('confirmReset', 'Nuova partita', 'link')}
+            ${WATCHING ? '' : btn('confirmReset', 'Nuova partita', 'link')}
         </div>
+        ${WATCHING ? `<div class="foot">${btn('accounts', 'Vedi i conti', 'main')}</div>` : `
         <div class="foot game">
             ${btn('accounts', 'Conti')}
             ${btn('players', 'Giocatori')}
             ${btn('undo', 'Annulla', '', state.history.length ? '' : 'disabled')}
             ${btn('startRound', 'Gioca la mano', 'main', state.players.length < 2 ? 'disabled' : '')}
-        </div>`;
+        </div>`}`;
     },
 
     who: () => {
@@ -487,6 +599,26 @@ const views = {
         return screen(title, intro,
             `<ul class="scores">${rows}</ul><p class="intro">${esc(r.dealer)} ha messo la posta di ${euro(r.stake)}. Ora fa le carte ${esc(currentDealer().name)}.</p>`,
             `${btn('undo', 'Annulla mano')}${btn('home', 'Vai al punteggio', 'main')}`);
+    },
+
+    share: () => {
+        if (!Host.share) {
+            const busy = Host.status === 'connecting';
+            return screen('Fai seguire la partita',
+                'Gli altri inquadrano un codice QR e vedono piatto, punteggi e mani in tempo reale. Possono solo guardare. Nomi e punteggi vanno online, visibili a chi ha il codice.',
+                '',
+                `${btn('home', 'Indietro')}${btn('shareStart', busy ? 'Un attimo…' : 'Crea il codice QR', 'main', busy ? 'disabled' : '')}`);
+        }
+        const broken = Host.status === 'error';
+        return screen(broken ? 'Questo codice non funziona più' : 'Inquadra per seguire',
+            broken ? 'Interrompi la condivisione e crea un codice nuovo.' : 'Basta la fotocamera del telefono, non c’è niente da installare.',
+            broken ? '' : `<div class="qr">${qrSvg(Host.link())}</div>
+                <p class="share-status" id="shareStatus" role="status">${shareStatus()}</p>
+                <div class="stack">
+                    ${btn('shareSend', 'Manda il link')}
+                    ${btn('shareStop', 'Interrompi la condivisione', 'danger')}
+                </div>`,
+            broken ? btn('shareForget', 'Interrompi la condivisione', 'main') : btn('home', 'Torna al punteggio', 'main'));
     },
 
     accounts: () => {
@@ -549,6 +681,10 @@ const actions = {
     settle: settleAndClose,
     home: () => go('game'),
     accounts: () => go('accounts'),
+    share: () => go('share'),
+    shareStart, shareSend, shareStop,
+    shareForget: () => { Host.forget(); render(true); },
+    leaveWatch: () => { location.href = location.pathname; },
     players: () => go('players'),
     confirmReset: () => go('confirmReset'),
     resetKeep: () => resetGame(true),
@@ -581,6 +717,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const b = e.target.closest('button[data-act]');
         if (!b) return;
         const { act, id, i } = b.dataset;
+        if (WATCHING && !['accounts', 'home', 'leaveWatch'].includes(act)) return;
         const typedStake = $('stake')?.value;
         actions[act]({ ...b.dataset });
         if ($('stake') && typedStake !== undefined && act !== 'undo') $('stake').value = typedStake;
@@ -605,8 +742,12 @@ document.addEventListener('DOMContentLoaded', () => {
         save();
     });
 
-    load();
-    render();
+    if (WATCHING) startWatching();
+    else {
+        load();
+        Host.load();
+        render();
+    }
 
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 });

@@ -127,6 +127,17 @@ th,td{padding:8px 0 8px 16px;text-align:right;white-space:nowrap;border-bottom:1
 th{font-weight:600;color:var(--soft)}
 th:first-child{padding-left:0;text-align:left}
 
+/* ===== Diretta ===== */
+.title-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
+.live{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:600;text-align:right}
+button.live{min-height:44px}
+.live[data-status]:not([data-status="off"])::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--soft)}
+.live.live[data-status="live"]::before{background:var(--win)}
+.live.live[data-status="lost"]::before,.live.live[data-status="waiting"]::before,.live.live[data-status="error"]::before{background:var(--lose)}
+.qr{margin-top:14px;max-width:min(290px,42dvh);margin-inline:auto}
+.qr svg{display:block;width:100%;border-radius:10px;border:1px solid var(--line)}
+.share-status{margin-top:12px;text-align:center;font-weight:600;text-wrap:balance}
+
 /* ===== Mano ===== */
 .picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px;margin-top:16px}
 .pick{min-height:60px;font-size:19px;overflow-wrap:anywhere}

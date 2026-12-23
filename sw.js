@@ -1,10 +1,13 @@
 // A ogni rilascio aumenta il numero qui e in index.html (?v=): i telefoni scaricano i file nuovi.
-const V = 4;
+const V = 5;
 const CACHE = `bestia-v${V}`;
 const ASSETS = [
     './',
     './index.html',
     `./style.css?v=${V}`,
+    `./vendor/qrcode.js?v=${V}`,
+    `./config.js?v=${V}`,
+    `./live.js?v=${V}`,
     `./script.js?v=${V}`,
     './manifest.webmanifest',
     './fonts/sansita-900.woff2',
