@@ -1,972 +1,611 @@
-// ===== Stato & util =====
-const LS_KEY = 'bestia-counter-html-v11';
+// ===== Stato =====
+const LS_KEY = 'bestia-counter-html-v11'; // invariata: le partite già salvate si riaprono
+
+const emptyRound = () => ({
+    active: false,
+    basePot: 0,
+    starters: [],               // id di chi gioca subito
+    groups: [],                 // rientri: [{id, memberIds:[]}], con un solo id = rientra da solo
+    winners: [null, null, null] // chi ha vinto le tre prese (id giocatore o id gruppo)
+});
 
 const state = {
-    players: [],            // {id,name,total}
-    pot: 0,                 // bestia corrente (piatto prossima mano)
-    hands: [],              // [{ base, deltas:{playerId:+/-} }]
-    history: [],            // undo stack
-    locked: false,
-    gameStake: 0,
+    players: [],      // [{id,name,total}] in ordine di tavolo
+    gone: [],         // chi ha lasciato la partita ma ha mani nello storico
+    pot: 0,           // bestia nel piatto
+    hands: [],        // [{base, deltas:{playerId:+/-}}], si aggiunge solo in fondo
+    history: [],      // fotografie per "Annulla"
+    locked: false,    // false = si stanno scegliendo i giocatori
+    gameStake: 0.30,
     dealerIndex: 0,
-    round: {
-        active: false,
-        dealerId: null,
-        basePot: 0,
-        participants: new Set(),
-        groups: [],               // [{id,name,memberIds:[]}]
-        winners: [null,null,null] // entità vincenti (id player o group.id)
-    }
+    round: emptyRound(),
+    view: 'setup'
 };
 
-const uid = () => Math.random().toString(36).slice(2,9);
-const currency = n => (isNaN(n)? '-' : n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}));
-const $  = id => document.getElementById(id);
-const on = (el,ev,fn)=> el && el.addEventListener(ev,fn);
+// Dati che servono solo alla schermata aperta (non si salvano)
+let picked = [];      // nomi toccati nella schermata dei rientri
+let lastReport = null;
+let message = '';
 
-// ===== Persistenza =====
-function save(){
-    localStorage.setItem(LS_KEY, JSON.stringify({
-        players: state.players,
+// ===== Utilità =====
+const $ = id => document.getElementById(id);
+const uid = () => Math.random().toString(36).slice(2, 9);
+const cents = euro => Math.round(Number(euro) * 100);
+const money = c => (c / 100).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const euro = c => `€\u00a0${money(c)}`;
+const signed = c => c === 0 ? '0,00' : (c > 0 ? '+' : '−') + money(Math.abs(c));
+const tone = c => c > 0 ? 'win' : c < 0 ? 'lose' : 'zero';
+const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+const everyone = () => [...state.players, ...state.gone];
+const nameOf = id => everyone().find(p => p.id === id)?.name || '?';
+const joinNames = ids => {
+    const n = ids.map(nameOf);
+    return n.length < 2 ? n.join('') : n.slice(0, -1).join(', ') + ' e ' + n.at(-1);
+};
+const currentDealer = () => state.players[state.dealerIndex % state.players.length] || null;
+const canEditPlayers = () => !state.round.active && cents(state.pot) === 0;
+
+// ===== Salvataggio =====
+function save() {
+    const { players, gone, pot, hands, history, locked, gameStake, dealerIndex, round, view } = state;
+    try {
+        localStorage.setItem(LS_KEY, JSON.stringify({ players, gone, pot, hands, history, locked, gameStake, dealerIndex, round, view }));
+    } catch { /* memoria piena o navigazione privata: si gioca lo stesso */ }
+}
+
+function load() {
+    try {
+        const v = JSON.parse(localStorage.getItem(LS_KEY));
+        if (!v) return;
+        state.players = v.players || [];
+        state.gone = v.gone || [];
+        state.pot = +v.pot || 0;
+        state.hands = v.hands || [];
+        state.history = v.history || [];
+        state.locked = !!v.locked;
+        state.gameStake = +v.gameStake || 0.30;
+        state.dealerIndex = Number.isInteger(v.dealerIndex) ? v.dealerIndex : 0;
+        if (v.round?.active) state.round = v.round;
+
+        // si riparte dal punto in cui ci si era fermati, anche a metà mano
+        const steps = ['who', 'reentry', 'tricks'];
+        if (!state.locked) state.view = 'setup';
+        else if (state.round.active) state.view = steps.includes(v.view) ? v.view : 'who';
+        else state.view = 'game';
+        recomputeTotals();
+    } catch { /* dati illeggibili: si parte da una partita nuova */ }
+}
+
+function recomputeTotals() {
+    everyone().forEach(p => {
+        p.total = state.hands.reduce((sum, h) => sum + cents(h.deltas[p.id] || 0), 0) / 100;
+    });
+}
+
+// ===== Annulla =====
+// Prima di ogni modifica si fotografa la partita; annullare rimette la fotografia.
+function snapshot() {
+    return {
+        players: state.players.map(p => ({ ...p })),
+        gone: state.gone.map(p => ({ ...p })),
         pot: state.pot,
-        hands: state.hands,
+        handsCount: state.hands.length,
         locked: state.locked,
         gameStake: state.gameStake,
         dealerIndex: state.dealerIndex
-    }));
+    };
 }
-function load(){
-    const s = localStorage.getItem(LS_KEY); if(!s) return;
-    try{
-        const v = JSON.parse(s);
-        state.players = (v.players||[]).map(p=>({...p,total:+p.total||0}));
-        state.pot = +v.pot||0;
-        state.hands = v.hands||[];
-        state.locked = !!v.locked;
-        state.gameStake = +v.gameStake||0;
-        state.dealerIndex = Number.isInteger(v.dealerIndex)? v.dealerIndex : 0;
-        recomputeTotals();
-    }catch{}
+function restore(s) {
+    state.players = s.players;
+    state.gone = s.gone;
+    state.pot = s.pot;
+    state.hands = state.hands.slice(0, s.handsCount);
+    state.locked = s.locked;
+    state.gameStake = s.gameStake;
+    state.dealerIndex = s.dealerIndex;
+    state.round = emptyRound();
+    recomputeTotals();
 }
-function recomputeTotals(){
-    state.players.forEach(p=>p.total=0);
-    state.hands.forEach(h=>{
-        for(const id in h.deltas){
-            const pl = state.players.find(p=>p.id===id);
-            if(pl) pl.total += h.deltas[id];
-        }
-    });
+function remember() {
+    state.history.unshift(snapshot());
+    if (state.history.length > 200) state.history.pop();
 }
-
-// ===== Undo =====
-function addHistory(inv){ state.history.unshift(inv); if(state.history.length>200) state.history.pop(); }
-function undo(){ const f=state.history.shift(); if(f){ f(); render(); save(); } }
-
-// ===== Helpers =====
-const currentDealer = ()=> state.players.length? state.players[state.dealerIndex%state.players.length] : null;
-const nameOf = id => state.players.find(p=>p.id===id)?.name || id;
-const entOf  = pid => (state.round.groups.find(g=>g.memberIds.includes(pid))?.id) || pid;
-
-function canEditPlayers(){
-    return !state.round.active && Number(state.pot.toFixed(2)) === 0;
+function undo() {
+    const s = state.history.shift();
+    if (!s) return;
+    restore(s);
+    go(state.locked ? 'game' : 'setup');
 }
 
-function randomSplit(amountEuro, ids){
-    const cents = Math.round(+amountEuro*100), n=ids.length; if(n===0) return {};
-    const base = Math.floor(cents/n); let rem=cents-base*n;
-    const shuffled=[...ids].sort(()=>Math.random()-0.5);
-    const out={}; shuffled.forEach(id=>out[id]=base);
-    for(let i=0;i<rem;i++) out[shuffled[i%shuffled.length]]++;
-    Object.keys(out).forEach(k=> out[k]/=100);
-    return out;
-}
-
-function combinations(arr,size){
-    const out=[]; (function rec(s,c){
-        if(c.length===size){out.push(c.slice());return;}
-        for(let i=s;i<arr.length;i++){ c.push(arr[i]); rec(i+1,c); c.pop(); }
-    })(0,[]); return out;
-}
-
-function currentNonParticipants(){
-    const all= state.players.map(p=>p.id);
-    const parts=[...state.round.participants];
-    return all.filter(id=>!parts.includes(id));
-}
-
-function getRoundEntitiesLabeled(){
-    const entIds=[...new Set([...state.round.participants].map(entOf))];
-    return entIds.map(eid=>{
-        const g=state.round.groups.find(g=>g.id===eid);
-        return g ? {id:eid,label:g.memberIds.map(nameOf).join('/')} : {id:eid,label:nameOf(eid)};
-    });
-}
-
-function setWinnersTitles(){
-    const vs = getRoundEntitiesLabeled().map(e=>e.label).join(' vs ');
-    const safe = vs || '–';
-    $('hand1Title').textContent = `1ª mano: ${safe}`;
-    $('hand2Title').textContent = `2ª mano: ${safe}`;
-    $('hand3Title').textContent = `3ª mano: ${safe}`;
-}
-
-// ordine di scelta: dal giocatore DOPO il mazziere fino al mazziere
-function orderedForChoice(){
-    const n = state.players.length;
-    if (n === 0) return [];
-    const start = (state.dealerIndex + 1) % n;
-    const out = [];
-    for (let k=0;k<n;k++) out.push(state.players[(start + k) % n]);
-    return out;
-}
-
-// ===== Azioni giocatori =====
-function addPlayer(name){
-    if(state.locked) return;
-    if(!canEditPlayers()) { alert('Puoi aggiungere giocatori solo quando la Bestia è € 0,00.'); return; }
-    const nm=(name||'').trim(); if(!nm) return;
-    const p={id:uid(),name:nm,total:0}; state.players.push(p);
-    addHistory(()=>{ state.players=state.players.filter(x=>x.id!==p.id); recomputeTotals(); });
-    render(); save();
-}
-
-function removePlayer(id){
-    // si può modificare solo se bestia = 0
-    if (state.pot !== 0) {
-        alert('Puoi modificare i giocatori solo quando la Bestia è € 0,00');
+// ===== Giocatori =====
+function addPlayer(name) {
+    const nm = name.trim();
+    if (!nm || !canEditPlayers()) return;
+    if (state.players.some(p => p.name.toLowerCase() === nm.toLowerCase())) {
+        message = `${nm} è già al tavolo. Usa un nome diverso.`;
         return;
     }
-
-    // rimuovi dal round
-    state.round.participants.delete(id);
-    state.round.groups = state.round.groups
-        .map(g => ({ ...g, memberIds: g.memberIds.filter(pid => pid !== id) }))
-        .filter(g => g.memberIds.length > 0);
-
-    // rimuovi dallo storico mani
-    state.hands.forEach(h => {
-        delete h.deltas[id];
-    });
-
-    // rimuovi dai giocatori
-    state.players = state.players.filter(p => p.id !== id);
-
-    recomputeTotals();
-    render();
-    save();
+    remember();
+    // chi aveva lasciato e torna riprende il suo punteggio
+    const back = state.gone.find(p => p.name.toLowerCase() === nm.toLowerCase());
+    state.gone = state.gone.filter(p => p !== back);
+    state.players.push(back || { id: uid(), name: nm, total: 0 });
 }
 
+function removePlayer(id) {
+    if (!canEditPlayers()) return;
+    const i = state.players.findIndex(p => p.id === id);
+    if (i < 0) return;
+    remember();
+    const [p] = state.players.splice(i, 1);
+    // chi ha già giocato resta nello storico e nei conti
+    if (state.hands.some(h => id in h.deltas)) state.gone.push(p);
+    // il turno di mazziere resta alla persona giusta
+    if (i < state.dealerIndex) state.dealerIndex--;
+    if (state.dealerIndex >= state.players.length) state.dealerIndex = 0;
+}
 
-function lockPlayers(){
-    if(state.locked) return;
-    const cur = $('gameStakeInput') ? String($('gameStakeInput').value || '0.30') : '0.30';
-    const ans = prompt('Imposta la posta fissa del mazziere (es. 0,30):', cur);
-    if(ans===null) return;
-    const num = Number(String(ans).replace(',','.'));
-    if(!isFinite(num)||num<0){ alert('Valore non valido.'); return; }
-    state.gameStake=+num.toFixed(2); state.locked=true;
-    if($('gameStakeInput')){
-        $('gameStakeInput').value=state.gameStake.toFixed(2);
-        $('gameStakeInput').disabled=true;
+function movePlayer(id, step) {
+    if (!canEditPlayers()) return;
+    const a = state.players.findIndex(p => p.id === id), b = a + step;
+    if (a < 0 || b < 0 || b >= state.players.length) return;
+    remember();
+    const dealerId = currentDealer().id;
+    [state.players[a], state.players[b]] = [state.players[b], state.players[a]];
+    // a partita iniziata il mazziere non cambia; prima di iniziare è sempre il primo della lista
+    state.dealerIndex = state.locked ? state.players.findIndex(p => p.id === dealerId) : 0;
+}
+
+function startGame() {
+    const stake = cents(String($('stake').value).replace(',', '.'));
+    if (!(stake > 0)) { message = 'Scrivi una posta maggiore di zero, per esempio 0,30.'; return render(); }
+    if (state.players.length < 2) { message = 'Servono almeno 2 giocatori.'; return render(); }
+    remember();
+    state.gameStake = stake / 100;
+    state.locked = true;
+    go('game');
+}
+
+// ===== Mano =====
+function startRound() {
+    if (state.round.active || state.players.length < 2) return;
+    remember();
+    const base = cents(state.pot) > 0 ? state.pot : state.gameStake;
+    state.round = { ...emptyRound(), active: true, basePot: base };
+    state.pot = base;
+    picked = [];
+    go('who');
+}
+
+// Chi gioca: quelli partiti subito più i rientri (un gruppo conta come uno)
+function entities() {
+    const order = tableOrder().map(p => p.id);
+    return [
+        ...order.filter(id => state.round.starters.includes(id)).map(id => ({ id, memberIds: [id] })),
+        ...state.round.groups
+    ];
+}
+
+// si parla a partire da chi siede dopo il mazziere
+function tableOrder() {
+    const n = state.players.length;
+    return state.players.map((_, k) => state.players[(state.dealerIndex + 1 + k) % n]);
+}
+
+function toggleStarter(id) {
+    const r = state.round;
+    r.starters = r.starters.includes(id) ? r.starters.filter(x => x !== id) : [...r.starters, id];
+    r.groups = r.groups.filter(g => !g.memberIds.includes(id));
+    r.winners = [null, null, null];
+}
+
+const playersOut = () => tableOrder().map(p => p.id)
+    .filter(id => !state.round.starters.includes(id) && !state.round.groups.some(g => g.memberIds.includes(id)));
+
+function afterWho() {
+    picked = [];
+    if (state.round.starters.length === 0) return settleNoPlayers();
+    if (state.round.starters.length === state.players.length) return go('tricks');
+    go('reentry');
+}
+
+function afterReentry() {
+    if (entities().length < 2) {
+        message = `Per ora gioca solo ${joinNames(entities()[0].memberIds)}. Fai rientrare qualcuno oppure annulla la mano.`;
+        return render();
     }
-    addHistory(()=>{
-        state.locked=false; state.gameStake=0;
-        if($('gameStakeInput')) $('gameStakeInput').disabled=false;
-    });
-    render(); save();
+    go('tricks');
 }
 
-// ===== Turno =====
-function startRound(){
-    if(state.round.active||state.players.length===0) return;
-    if(!state.locked) lockPlayers();
-    const dealer=currentDealer(); if(!dealer) return;
+// Divide una cifra in centesimi senza perderne: quelli che avanzano vanno a caso
+function randomSplit(total, ids) {
+    const base = Math.floor(total / ids.length);
+    let rest = total - base * ids.length;
+    const shuffled = [...ids];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    return Object.fromEntries(shuffled.map(id => [id, base + (rest-- > 0 ? 1 : 0)]));
+}
 
-    const base = state.pot>0 ? state.pot : state.gameStake;
-    if(base<=0) return;
+// Valore delle tre prese: la somma è sempre uguale al piatto
+function trickValues(base) {
+    const third = Math.floor(base / 3), rest = base % 3;
+    return [0, 1, 2].map(i => third + (i < rest ? 1 : 0));
+}
 
-    state.round = {
-        active:true,
-        dealerId: dealer.id,
-        basePot: base,
-        participants:new Set(),
-        groups:[],
-        winners:[null,null,null]
+// Esito della mano, usato sia per l'anteprima sia per la chiusura
+function outcome() {
+    const base = cents(state.round.basePot), values = trickValues(base);
+    const list = entities().map(e => {
+        const won = state.round.winners.map((w, i) => w === e.id ? i : -1).filter(i => i >= 0);
+        return { ...e, tricks: won.length, prize: won.reduce((s, i) => s + values[i], 0) };
+    });
+    const losers = list.filter(e => e.tricks === 0);
+    return { base, list, losers, nextPot: losers.length ? losers.length * base + cents(state.gameStake) : 0 };
+}
+
+function closeHand(base, deltaCents, nextPot) {
+    const deltas = {};
+    for (const id in deltaCents) deltas[id] = deltaCents[id] / 100;
+    state.hands.push({ base: base / 100, deltas });
+    state.pot = nextPot / 100;
+    state.dealerIndex = (state.dealerIndex + 1) % state.players.length;
+    state.round = emptyRound();
+    recomputeTotals();
+}
+
+function settleAndClose() {
+    if (!state.round.active || state.round.winners.includes(null)) return;
+    const { base, list, losers, nextPot } = outcome();
+    const dealer = currentDealer(), stake = cents(state.gameStake);
+    const delta = {}, rows = {};
+    const add = (id, c, kind) => {
+        delta[id] = (delta[id] || 0) + c;
+        if (kind) (rows[id] ??= { win: 0, lose: 0 })[kind] += c;
     };
 
-    // mostra bestia corrente
-    state.pot = base;
-
-    addHistory(()=>{
-        state.round={active:false,dealerId:null,basePot:0,participants:new Set(),groups:[],winners:[null,null,null]};
+    list.forEach(e => {
+        if (e.tricks) Object.entries(randomSplit(e.prize, e.memberIds)).forEach(([id, c]) => add(id, c, 'win'));
+        else Object.entries(randomSplit(base, e.memberIds)).forEach(([id, c]) => add(id, -c, 'lose'));
     });
+    add(dealer.id, -stake); // la posta del mazziere
 
-    openParticipantsModal();
-    render();
-    save();
+    lastReport = { rows, base, nextPot, losers: losers.map(e => e.memberIds), dealer: dealer.name, stake };
+    closeHand(base, delta, nextPot);
+    go('result');
 }
 
-// Step 1: partecipanti (in ordine)
-function openParticipantsModal(){
-    const list=$('participantsList'); list.innerHTML='';
-    orderedForChoice().forEach(p=>{
-        const card=document.createElement('div');
-        card.className='choice';
-        card.dataset.pid=p.id;
-        card.textContent=p.name;
-
-        const sel=state.round.participants.has(p.id);
-        if(sel) card.classList.add('selected');
-
-        const cb=document.createElement('input');
-        cb.type='checkbox';
-        cb.checked=sel;
-        card.appendChild(cb);
-
-        card.addEventListener('click',()=>{
-            const was=state.round.participants.has(p.id);
-            was ? state.round.participants.delete(p.id) : state.round.participants.add(p.id);
-            card.classList.toggle('selected',!was);
-            cb.checked=!was;
-        });
-
-        list.appendChild(card);
-    });
-
-    $('participantsModal').showModal();
+// Nessuno gioca: il mazziere mette la posta e il piatto cresce
+function settleNoPlayers() {
+    const base = cents(state.round.basePot), stake = cents(state.gameStake), dealer = currentDealer();
+    lastReport = { rows: {}, base, nextPot: base + stake, losers: [], dealer: dealer.name, stake, nobody: true };
+    closeHand(base, { [dealer.id]: -stake }, base + stake);
+    go('result');
 }
 
-// Step 2: non partecipanti – rientri/gruppi (persistenti + toggle + cestino + indietro)
-function openNonParticipantsModal(){
-    const sizeWrap   = $('npSizeWrap');
-    const combosWrap = $('npGroupCombos');
-    const soloWrap   = $('npSoloList');
-
-    // box gruppi selezionati (creato una volta)
-    let selectedList = $('npSelectedList');
-    if (!selectedList){
-        const h = document.createElement('div');
-        h.className = 'small muted';
-        h.style.margin = '10px 0 6px';
-        h.textContent = 'Gruppi selezionati';
-
-        selectedList = document.createElement('div');
-        selectedList.id = 'npSelectedList';
-        selectedList.className = 'list';
-
-        combosWrap.parentElement.appendChild(h);
-        combosWrap.parentElement.appendChild(selectedList);
-    }
-
-    const sameSet = (a,b) => a.length===b.length && a.every(x=>b.includes(x));
-    const inAnyGroup = pid => state.round.groups.some(g=>g.memberIds.includes(pid));
-
-    let selectedSize = null;
-
-    function buildSizeChips(){
-        const nonp = currentNonParticipants();
-        const maxSize = nonp.length;
-        sizeWrap.innerHTML = '';
-
-        if (maxSize < 2){
-            sizeWrap.innerHTML = `<div class="small muted">Nessun gruppo possibile.</div>`;
-            selectedSize = null;
-            return;
-        }
-
-        for (let s = 2; s <= maxSize; s++){
-            const chip = document.createElement('div');
-            chip.className = 'choice center';
-            chip.dataset.size = String(s);
-            chip.textContent = String(s);
-            chip.addEventListener('click', ()=>{
-                selectedSize = s; // una sola taglia
-                renderAll();
-            });
-            sizeWrap.appendChild(chip);
-        }
-
-        // default: se non scelto, metti la max
-        if (!selectedSize || selectedSize > maxSize) selectedSize = maxSize;
-    }
-
-    function renderChipsState(){
-        const nonpCount = currentNonParticipants().length;
-        sizeWrap.querySelectorAll('.choice').forEach(el=>{
-            const s = Number(el.dataset.size);
-            const enabled = s <= nonpCount;
-            el.classList.toggle('selected', selectedSize === s);
-            el.style.opacity = enabled ? 1 : .4;
-            el.style.pointerEvents = enabled ? 'auto' : 'none';
-        });
-    }
-
-    function renderSolo(){
-        soloWrap.innerHTML = '';
-        const nonp = currentNonParticipants();
-
-        if (nonp.length === 0){
-            soloWrap.innerHTML = `<div class="small muted">Nessuno fuori.</div>`;
-            return;
-        }
-
-        nonp.forEach(id=>{
-            const item = document.createElement('div');
-            item.className = 'choice';
-            item.textContent = nameOf(id);
-
-            const grouped = inAnyGroup(id);
-            const selected = state.round.participants.has(id);
-
-            item.classList.toggle('selected', selected || grouped);
-
-            if (grouped){
-                item.style.opacity = .5;
-                item.title = 'Giocatore già incluso in un gruppo';
-            } else {
-                item.addEventListener('click', ()=>{
-                    if (state.round.participants.has(id)) state.round.participants.delete(id);
-                    else state.round.participants.add(id);
-                    renderAll();
-                });
-            }
-
-            soloWrap.appendChild(item);
-        });
-    }
-
-    function renderSelectedList(){
-        selectedList.innerHTML = '';
-        if (state.round.groups.length === 0) return;
-
-        state.round.groups.forEach(g=>{
-            const card = document.createElement('div');
-            card.className = 'choice center selected';
-            card.textContent = g.memberIds.map(nameOf).join(' / ');
-
-            const rm = document.createElement('button');
-            rm.type = 'button';
-            rm.className = 'btn-red icon-btn';
-            rm.style.marginTop = '6px';
-            rm.title = 'Rimuovi gruppo';
-            rm.textContent = '🗑️';
-            rm.addEventListener('click', (e)=>{
-                e.preventDefault();
-                e.stopPropagation();
-
-                state.round.groups = state.round.groups.filter(x=>x.id!==g.id);
-
-                g.memberIds.forEach(pid=>{
-                    const stillGrouped = state.round.groups.some(gg=>gg.memberIds.includes(pid));
-                    if (!stillGrouped) state.round.participants.delete(pid);
-                });
-
-                renderAll();
-            });
-
-            card.appendChild(rm);
-            selectedList.appendChild(card);
-        });
-    }
-
-    function renderCombos(){
-        combosWrap.innerHTML = '';
-        const nonp = currentNonParticipants();
-
-        if (nonp.length < 2 || !selectedSize){
-            combosWrap.innerHTML = `<div class="small muted">Seleziona una taglia per vedere le combinazioni.</div>`;
-            return;
-        }
-        if (selectedSize > nonp.length){
-            combosWrap.innerHTML = `<div class="small muted">Non ci sono abbastanza giocatori fuori.</div>`;
-            return;
-        }
-
-        const title = document.createElement('div');
-        title.className = 'small muted';
-        title.style.margin = '8px 0 4px';
-        title.textContent = `Combinazioni da ${selectedSize}`;
-        combosWrap.appendChild(title);
-
-        combinations(nonp, selectedSize).forEach(ids=>{
-            const card = document.createElement('div');
-            card.className = 'choice center';
-            card.textContent = ids.map(nameOf).join(' / ');
-
-            const existing = state.round.groups.find(g => sameSet(g.memberIds, ids));
-
-            if (existing){
-                card.classList.add('selected');
-                card.title = 'Già selezionato';
-                // non lo facciamo sparire, rimane visibile e selezionato
-                card.style.opacity = 1;
-            } else {
-                const conflict = ids.some(inAnyGroup);
-                if (conflict){
-                    card.style.opacity = .5;
-                    card.style.pointerEvents = 'none';
-                    card.title = 'Conflitto con un gruppo già selezionato';
-                } else {
-                    card.title = 'Tocca per creare il gruppo';
-                    card.addEventListener('click', ()=>{
-                        const g = { id: uid(), name: ids.map(nameOf).join('/'), memberIds: ids.slice() };
-                        state.round.groups.push(g);
-                        ids.forEach(pid=> state.round.participants.add(pid));
-                        renderAll();
-                    });
-                }
-            }
-
-            combosWrap.appendChild(card);
-        });
-    }
-
-    function renderAll(){
-        buildSizeChips();
-        renderChipsState();
-        renderSolo();
-        renderCombos();
-        renderSelectedList();
-    }
-
-    renderAll();
-    $('npModal').showModal();
-}
-
-// Step 3: vincitori
-function openWinnersModal(){
-    const ents=getRoundEntitiesLabeled();
-    if(ents.length<2){ alert('Servono almeno 2 entità per giocare la mano.'); return; }
-
-    setWinnersTitles();
-
-    function build(colId, idx){
-        const box=$(colId); box.innerHTML='';
-        ents.forEach(ent=>{
-            const c=document.createElement('div');
-            c.className='choice center';
-            c.dataset.eid=ent.id;
-            c.textContent=ent.label;
-
-            const sel=state.round.winners[idx]===ent.id;
-            c.classList.toggle('selected',sel);
-
-            c.addEventListener('click',()=>{
-                state.round.winners[idx]=ent.id;
-                [...box.querySelectorAll('.choice')].forEach(el=>{
-                    const ok=el.dataset.eid===String(ent.id);
-                    el.classList.toggle('selected',ok);
-                });
-                validateWinnersConfirm();
-            });
-
-            box.appendChild(c);
-        });
-    }
-
-    build('hand1',0);
-    build('hand2',1);
-    build('hand3',2);
-
-    validateWinnersConfirm();
-    $('winnersModal').showModal();
-}
-
-function validateWinnersConfirm(){
-    $('winnersConfirm').disabled = !state.round.winners.every(x=>x!==null);
-}
-
-// ===== Chiusura mano =====
-function settleAndClose(){
-    const base=state.round.basePot; if(!state.round.active||base<=0) return;
-
-    const participants=[...state.round.participants];
-    const entities=[...new Set(participants.map(entOf))];
-
-    const wins=state.round.winners.filter(Boolean).map(id => state.round.groups.find(g=>g.id===id)? id : entOf(id));
-    const winCount={}; entities.forEach(e=>winCount[e]=0);
-    wins.forEach(e=>{ if(e in winCount) winCount[e]+=1; });
-
-    const losers=entities.filter(e=>(winCount[e]||0)===0);
-    const everyoneTook = losers.length===0;
-
-    const deltas={}, report=[];
-    const membersOf = ent => (state.round.groups.find(g=>g.id===ent)?.memberIds || [ent]);
-
-    // Premi
-    entities.forEach(ent=>{
-        const frac=(winCount[ent]||0)/3; if(frac<=0) return;
-        const split=randomSplit(base*frac,membersOf(ent));
-        Object.entries(split).forEach(([pid,amt])=>{
-            report.push({id:pid,type:'win',amount:amt});
-            deltas[pid]=(deltas[pid]||0)+amt;
-        });
-    });
-
-    // Bestie
-    if(!everyoneTook){
-        losers.forEach(ent=>{
-            const split=randomSplit(base,membersOf(ent));
-            Object.entries(split).forEach(([pid,amt])=>{
-                report.push({id:pid,type:'lose',amount:amt});
-                deltas[pid]=(deltas[pid]||0)-amt;
-            });
-        });
-    }
-
-    // Posta mazziere (sempre, ma non la mostriamo come "mazziere" in UI)
-    const dealer=currentDealer();
-    if(dealer && state.gameStake>0){
-        report.push({id:dealer.id,type:'dealer',amount:state.gameStake});
-        deltas[dealer.id]=(deltas[dealer.id]||0)-state.gameStake;
-    }
-
-    // Prossima bestia
-    const prevPot=state.pot;
-    state.pot = everyoneTook ? 0 : (losers.length*base + state.gameStake);
-
-    // Quote x/3 (senza label "mazziere")
-    const fractionsStr=[...new Set(participants.map(entOf))].map(e=>{
-        const c=(winCount[e]||0);
-        const label=state.round.groups.find(g=>g.id===e)?.name || nameOf(e);
-        return `<span class="tag">${label}: ${c}/3</span>`;
-    }).join(' ');
-
-    // Storico + totali
-    state.hands.push({ base, deltas });
-    recomputeTotals();
-
-    addHistory(()=>{
-        state.hands.pop();
-        recomputeTotals();
-        state.pot=prevPot;
-        state.dealerIndex=(state.dealerIndex-1+Math.max(1,state.players.length))%Math.max(1,state.players.length);
-    });
-
-    // Chiudi round e ruota mazziere
-    state.round={active:false,dealerId:null,basePot:0,participants:new Set(),groups:[],winners:[null,null,null]};
-    if(state.players.length>0) state.dealerIndex=(state.dealerIndex+1)%state.players.length;
-
-    showResult(report, base, losers.length, state.pot, fractionsStr);
-    render(); save();
-}
-
-// caso: nessuno gioca la mano (giro a vuoto)
-// bestia successiva = piatto presente + posta del mazziere
-function settleNoPlayers(){
-    const dealer = currentDealer();
-    if (!dealer || state.gameStake <= 0) {
-        state.round={active:false,dealerId:null,basePot:0,participants:new Set(),groups:[],winners:[null,null,null]};
-        render(); save();
-        return;
-    }
-
-    const deltas = {};
-    deltas[dealer.id] = -state.gameStake;
-
-    state.hands.push({ base: state.round.basePot, deltas });
-    recomputeTotals();
-
-    addHistory(()=>{
-        state.hands.pop();
-        recomputeTotals();
-        state.dealerIndex = (state.dealerIndex - 1 + state.players.length) % state.players.length;
-    });
-
-    state.dealerIndex = (state.dealerIndex + 1) % state.players.length;
-    state.pot = Number((state.round.basePot + state.gameStake).toFixed(2));
-
-    state.round={active:false,dealerId:null,basePot:0,participants:new Set(),groups:[],winners:[null,null,null]};
-    render(); save();
-}
-
-// Riepilogo (senza "Mazziere: ...")
-function showResult(items, base, nBestie, nextBase, fractionsStr){
-    const wrap=$('resultSummary');
-    const agg={};
-    items.forEach(it=>{
-        (agg[it.id] ??= ({win:0,lose:0,dealer:0}))[it.type]+=it.amount;
-    });
-
-    const rows=Object.entries(agg).map(([id,val])=>{
-        let nm=nameOf(id);
-        return `<tr>
-      <td>${nm}</td>
-      <td class="right">€ ${currency(val.win||0)}</td>
-      <td class="right">€ ${currency(val.lose||0)}</td>
-    </tr>`;
-    }).join('');
-
-    wrap.innerHTML = `
-    <p class="small">
-      Piatto d'inizio: <strong>€ ${currency(base)}</strong> •
-      Quote: ${fractionsStr||'—'} •
-      Bestie: <strong>${nBestie}</strong> •
-      Prossimo piatto: <strong>€ ${currency(nextBase)}</strong>
-    </p>
-    <table class="table">
-      <thead><tr><th>Giocatore</th><th class="right">Premi</th><th class="right">Bestia</th></tr></thead>
-      <tbody>${rows}</tbody>
-    </table>
-  `;
-    $('resultModal').showModal();
-}
-
-// ===== Storico: senza colonna "Mano" =====
-function renderHistoryTable(){
-    const tbl=$('historyTable'); if(!tbl) return;
-    const players=state.players; if(players.length===0){ tbl.innerHTML=''; return; }
-
-    const thead=`<thead><tr>${players.map(p=>`<th class="right">${p.name}</th>`).join('')}</tr></thead>`;
-
-    const rows=state.hands.map((h)=>{
-        const cells=players.map(p=>{
-            const d=h.deltas[p.id]||0;
-            if(!d) return `<td class="right" style="color:#6b7280">—</td>`;
-            const sign=d>0?'+':'';
-            const color=d>0?'#10b981':'#ef4444';
-            return `<td class="right" style="color:${color}">${sign}€ ${currency(Math.abs(d))}</td>`;
-        }).join('');
-        return `<tr>${cells}</tr>`;
-    }).join('');
-
-    const totals=`<tr>${
-        players.map(p=>`<td class="right"><strong>€ ${currency(p.total||0)}</strong></td>`).join('')
-    }</tr>`;
-
-    tbl.innerHTML = thead + '<tbody>' + rows + '</tbody>' + '<tfoot>' + totals + '</tfoot>';
-}
-
-function eurosToCents(x){
-    return Math.round(Number(x) * 100);
-}
-function centsToEuroStr(cents){
-    const v = cents / 100;
-    return '€ ' + v.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
-}
-
-/**
- * Calcola pagamenti minimi per chiudere i conti:
- * - chi ha totale negativo paga
- * - chi ha totale positivo riceve
- */
-function computeSettlements(){
-    // usa i totals già calcolati
-    const creditors = [];
-    const debtors = [];
-
-    state.players.forEach(p=>{
-        const c = eurosToCents(p.total || 0);
-        if (c > 0) creditors.push({ id: p.id, name: p.name, cents: c });
-        else if (c < 0) debtors.push({ id: p.id, name: p.name, cents: c }); // negativo
-    });
-
-    // ordini comodi
-    creditors.sort((a,b)=> b.cents - a.cents);
-    debtors.sort((a,b)=> a.cents - b.cents); // più negativo prima
-
+// ===== Conti finali =====
+function computeSettlements() {
+    const all = everyone().map(p => ({ name: p.name, c: cents(p.total) }));
+    const creditors = all.filter(p => p.c > 0).sort((a, b) => b.c - a.c);
+    const debtors = all.filter(p => p.c < 0).sort((a, b) => a.c - b.c);
     const transfers = [];
     let i = 0, j = 0;
-
-    while (i < debtors.length && j < creditors.length){
-        const d = debtors[i];
-        const c = creditors[j];
-
-        const pay = Math.min(-d.cents, c.cents); // quanto paga d a c
-        if (pay > 0){
-            transfers.push({
-                from: d.name,
-                to: c.name,
-                cents: pay
-            });
-            d.cents += pay;   // verso 0
-            c.cents -= pay;   // verso 0
-        }
-
-        if (d.cents === 0) i++;
-        if (c.cents === 0) j++;
+    while (i < debtors.length && j < creditors.length) {
+        const pay = Math.min(-debtors[i].c, creditors[j].c);
+        transfers.push({ from: debtors[i].name, to: creditors[j].name, c: pay });
+        debtors[i].c += pay;
+        creditors[j].c -= pay;
+        if (debtors[i].c === 0) i++;
+        if (creditors[j].c === 0) j++;
     }
-
-    return transfers;
+    // quello che resta è la bestia già pagata ma non ancora vinta
+    const toPot = debtors.filter(d => d.c < 0).map(d => ({ from: d.name, c: -d.c }));
+    return { transfers, toPot };
 }
 
-function openAccountsModal(){
-    const wrap = document.getElementById('accountsSummary');
-    const transfers = computeSettlements();
-
-    if (!wrap) return;
-
-    if (transfers.length === 0){
-        wrap.innerHTML = `
-      <div class="item">
-        <strong>Nessun pagamento necessario.</strong>
-        <div class="small muted">Tutti i totali sono già a 0.</div>
-      </div>
-    `;
-        document.getElementById('accountsModal').showModal();
-        return;
-    }
-
-    const rows = transfers.map(t => `
-    <tr>
-      <td><strong>${t.from}</strong></td>
-      <td class="center">→</td>
-      <td><strong>${t.to}</strong></td>
-      <td class="right"><strong>${centsToEuroStr(t.cents)}</strong></td>
-    </tr>
-  `).join('');
-
-    wrap.innerHTML = `
-    <table class="table">
-      <thead>
-        <tr>
-          <th>Paga</th><th class="center"></th><th>Riceve</th><th class="right">Importo</th>
-        </tr>
-      </thead>
-      <tbody>${rows}</tbody>
-    </table>
-  `;
-
-    document.getElementById('accountsModal').showModal();
-}
-
-// ===== Render =====
-function render(){
-    if($('potValTop')) $('potValTop').textContent = '€ ' + currency(state.pot);
-
-    const compact=state.locked;
-
-    if($('addWrap')) $('addWrap').style.display=compact?'none':'grid';
-    if($('playersTableWrap')) $('playersTableWrap').style.display=compact?'none':'';
-    if($('historyWrap')) $('historyWrap').style.display='';
-
-    if($('stakeBlock')) $('stakeBlock').style.display=compact?'none':'';
-
-    if($('gameStakeInput')){
-        $('gameStakeInput').disabled=state.locked;
-        if(state.locked && state.gameStake>0) $('gameStakeInput').value=state.gameStake.toFixed(2);
-    }
-
-    if($('playersHead')) $('playersHead').innerHTML='<tr><th>#</th><th>Giocatore</th><th class="right">Totale</th><th style="width:60px"></th></tr>';
-
-    const body=$('playersBody');
-    if(body){
-        body.innerHTML='';
-        if(!state.locked){
-            state.players.forEach((p,i)=>{
-                const tr=document.createElement('tr');
-                tr.innerHTML=`<td>${i+1}</td><td>${p.name}</td><td class="right">€ ${currency(p.total||0)}</td>
-          <td><button class="btn-red">🗑️</button></td>`;
-                tr.querySelector('button').addEventListener('click',()=>removePlayer(p.id));
-                body.appendChild(tr);
-            });
-        }
-    }
-
-    renderHistoryTable();
-
-    if($('startRound')) $('startRound').disabled = state.round.active || state.players.length===0;
-
-    // abilita/disabilita impostazioni giocatori
-    if($('openSettings')) $('openSettings').disabled = !canEditPlayers();
-}
-
-// ===== Impostazioni giocatori (modal) =====
-function openSettingsModal(){
-    renderSettings();
-    $('settingsModal').showModal();
-}
-
-function renderSettings(){
-    const wrap = $('settingsPlayersList');
-    if(!wrap) return;
-    wrap.innerHTML='';
-
-    const editable = canEditPlayers();
-    if($('settingsNewName')) $('settingsNewName').disabled = !editable;
-    if($('settingsAddBtn')) $('settingsAddBtn').disabled = !editable;
-
-    state.players.forEach((p, idx)=>{
-        const row = document.createElement('div');
-        row.className = 'choice';
-        row.style.display='flex';
-        row.style.alignItems='center';
-        row.style.justifyContent='space-between';
-        row.style.gap='10px';
-
-        const left = document.createElement('div');
-        left.style.display='flex';
-        left.style.alignItems='center';
-        left.style.gap='10px';
-        left.style.flex='1';
-
-        const pos = document.createElement('div');
-        pos.className='tag';
-        pos.textContent = String(idx+1);
-
-        const input = document.createElement('input');
-        input.value = p.name;
-        input.disabled = !editable;
-        input.addEventListener('change', ()=>{
-            p.name = input.value.trim() || p.name;
-            save();
-            render();
-            renderSettings();
-        });
-
-        left.appendChild(pos);
-        left.appendChild(input);
-
-        const actions = document.createElement('div');
-        actions.style.display='flex';
-        actions.style.gap='8px';
-
-        const up = document.createElement('button');
-        up.type='button';
-        up.className='btn-blue icon-btn';
-        up.textContent='⬆️';
-        up.disabled = !editable || idx===0;
-        up.addEventListener('click', ()=>{
-            const a=idx, b=idx-1;
-            [state.players[a], state.players[b]] = [state.players[b], state.players[a]];
-            if (state.dealerIndex===a) state.dealerIndex=b;
-            else if (state.dealerIndex===b) state.dealerIndex=a;
-            save(); render(); renderSettings();
-        });
-
-        const down = document.createElement('button');
-        down.type='button';
-        down.className='btn-blue icon-btn';
-        down.textContent='⬇️';
-        down.disabled = !editable || idx===state.players.length-1;
-        down.addEventListener('click', ()=>{
-            const a=idx, b=idx+1;
-            [state.players[a], state.players[b]] = [state.players[b], state.players[a]];
-            if (state.dealerIndex===a) state.dealerIndex=b;
-            else if (state.dealerIndex===b) state.dealerIndex=a;
-            save(); render(); renderSettings();
-        });
-
-        const del = document.createElement('button');
-        del.type='button';
-        del.className='btn-red icon-btn';
-        del.textContent='🗑️';
-        del.disabled = !editable;
-        del.addEventListener('click', ()=>{
-            removePlayer(p.id);
-            renderSettings();
-        });
-
-        actions.appendChild(up);
-        actions.appendChild(down);
-        actions.appendChild(del);
-
-        row.appendChild(left);
-        row.appendChild(actions);
-
-        wrap.appendChild(row);
+// ===== Nuova partita =====
+function resetGame(keepPlayers) {
+    const players = keepPlayers ? state.players.map(p => ({ ...p, total: 0 })) : [];
+    Object.assign(state, {
+        players, gone: [], pot: 0, hands: [], history: [], locked: false, dealerIndex: 0, round: emptyRound()
     });
+    go('setup');
+}
 
-    if(!editable){
-        const note = document.createElement('div');
-        note.className='small muted';
-        note.textContent='Per modificare giocatori/ordine la Bestia deve essere € 0,00 e non deve esserci una mano in corso.';
-        wrap.appendChild(note);
+// ===== Piatto (sempre visibile) =====
+let shownPot = null;
+function renderPot() {
+    const pot = cents(state.pot), stake = cents(state.gameStake), dealer = currentDealer();
+    const text = money(pot);
+    $('potVal').textContent = text;
+    $('pot').classList.toggle('idle', !state.locked);
+    $('pot').style.setProperty('--digits', text.length);
+    $('potDealer').textContent = state.locked && dealer ? `Fa le carte ${dealer.name}` : '';
+
+    if (!state.locked) $('potNote').textContent = 'La partita non è ancora iniziata.';
+    else if (pot === 0) $('potNote').textContent = `La prossima mano parte da ${euro(stake)}.`;
+    else {
+        const [first, , last] = trickValues(pot);
+        const each = first === last ? euro(first) : `${euro(last)} o ${euro(first)}`;
+        $('potNote').textContent = `Ogni presa vale ${each}. Chi fa bestia paga ${euro(pot)}.`;
     }
+
+    // una moneta per ogni posta contenuta nel piatto
+    const n = Math.min(40, Math.round(pot / stake));
+    const box = $('potCoins');
+    while (box.children.length > n) box.lastChild.remove();
+    while (box.children.length < n) box.append(document.createElement('i'));
+
+    if (shownPot !== null && shownPot !== pot) {
+        const el = $('potVal');
+        el.classList.remove('bump');
+        void el.offsetWidth;
+        el.classList.add('bump');
+    }
+    shownPot = pot;
 }
 
-// ===== Reset =====
-function resetGame(){
-    if(!confirm('Sei sicuro di voler resettare la partita?\nQuesto azzera piatto, totali, stake e storico.')) return;
-    state.players=[];
-    state.pot=0;
-    state.hands=[];
-    state.history=[];
-    state.locked=false;
-    state.gameStake=0;
-    state.dealerIndex=0;
-    state.round={active:false,dealerId:null,basePot:0,participants:new Set(),groups:[],winners:[null,null,null]};
-    localStorage.removeItem(LS_KEY);
-    if($('gameStakeInput')) $('gameStakeInput').value='0.30';
-    render(); save();
+// ===== Installazione su iPhone =====
+// Safari non propone da solo l'installazione: lo spieghiamo noi, solo a chi non l'ha ancora fatta.
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isInstalled = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const installHint = () => !isIOS || isInstalled ? '' : `
+    <div class="install">
+        <h3>Usala come un’app</h3>
+        <p>Tocca Condividi, poi “Aggiungi alla schermata Home”. Fallo prima di iniziare: l’app installata parte da una partita vuota.</p>
+    </div>`;
+
+// ===== Schermate =====
+const btn = (act, label, cls = '', extra = '') => `<button type="button" data-act="${act}" class="${cls}" ${extra}>${label}</button>`;
+const screen = (title, intro, body, foot) => `
+    <div class="body">
+        <h2 tabindex="-1">${title}</h2>
+        ${intro ? `<p class="intro">${intro}</p>` : ''}
+        ${body}
+        ${message ? `<p class="message" role="alert">${esc(message)}</p>` : ''}
+    </div>
+    <div class="foot">${foot}</div>`;
+
+function playersEditor() {
+    const ok = canEditPlayers(), off = ok ? '' : 'disabled';
+    const rows = state.players.map((p, i) => `
+        <li>
+            <input data-rename="${p.id}" value="${esc(p.name)}" maxlength="20" aria-label="Nome del giocatore ${i + 1}" />
+            ${btn('up', '↑', 'square', `data-id="${p.id}" aria-label="Sposta su ${esc(p.name)}" ${ok && i > 0 ? '' : 'disabled'}`)}
+            ${btn('down', '↓', 'square', `data-id="${p.id}" aria-label="Sposta giù ${esc(p.name)}" ${ok && i < state.players.length - 1 ? '' : 'disabled'}`)}
+            ${btn('remove', '×', 'square danger', `data-id="${p.id}" aria-label="Togli ${esc(p.name)}" ${off}`)}
+        </li>`).join('');
+    return `
+        <form class="add" id="addForm">
+            <input id="newName" placeholder="Nome del giocatore" aria-label="Nome del giocatore" maxlength="20" autocomplete="off" enterkeyhint="done" ${off} />
+            <button ${off}>Aggiungi</button>
+        </form>
+        <ol class="editor">${rows}</ol>`;
 }
 
-// ===== Wiring =====
-document.addEventListener('DOMContentLoaded', ()=>{
-    on($('resetBtn'),'click',resetGame);
-    on($('undoBtn'),'click',undo);
-    on($('accountsBtn'),'click',(e)=>{
+function historyTable() {
+    if (!state.hands.length) return '';
+    const cols = everyone();
+    const rows = state.hands.map((h, i) => `<tr><th scope="row">${i + 1}</th>${cols.map(p => {
+        const c = cents(h.deltas[p.id] || 0);
+        return `<td class="${tone(c)}">${c ? signed(c) : '–'}</td>`;
+    }).join('')}</tr>`).reverse().join('');
+    return `
+        <h3>Mani giocate</h3>
+        <div class="scroll" tabindex="0" role="region" aria-label="Mani giocate">
+            <table><thead><tr><th scope="col">Mano</th>${cols.map(p => `<th scope="col">${esc(p.name)}</th>`).join('')}</tr></thead>
+            <tbody>${rows}</tbody></table>
+        </div>`;
+}
+
+const views = {
+    setup: () => screen('Chi si siede al tavolo?',
+        'Mettili nell’ordine in cui sono seduti. Il primo fa le carte.',
+        `${playersEditor()}
+        <label class="stake">Posta del mazziere
+            <span><b>€</b><input id="stake" inputmode="decimal" autocomplete="off" value="${money(cents(state.gameStake))}" /></span>
+        </label>
+        ${installHint()}`,
+        `${state.history.length ? btn('undo', 'Annulla') : ''}
+        ${btn('startGame', 'Inizia la partita', 'main', state.players.length < 2 ? 'disabled' : '')}`),
+
+    game: () => {
+        const dealer = currentDealer();
+        const row = p => `<li class="${p === dealer ? 'dealer' : ''}">
+            <span>${esc(p.name)}${p === dealer ? '<small>fa le carte</small>' : ''}${state.gone.includes(p) ? '<small>ha lasciato</small>' : ''}</span>
+            <b class="${tone(cents(p.total))}">${signed(cents(p.total))}</b></li>`;
+        return `
+        <div class="body">
+            <h2 tabindex="-1">Punteggio</h2>
+            <ul class="scores">${everyone().map(row).join('')}</ul>
+            ${historyTable()}
+            ${btn('confirmReset', 'Nuova partita', 'link')}
+        </div>
+        <div class="foot game">
+            ${btn('accounts', 'Conti')}
+            ${btn('players', 'Giocatori')}
+            ${btn('undo', 'Annulla', '', state.history.length ? '' : 'disabled')}
+            ${btn('startRound', 'Gioca la mano', 'main', state.players.length < 2 ? 'disabled' : '')}
+        </div>`;
+    },
+
+    who: () => {
+        const n = state.round.starters.length;
+        return screen('Chi gioca?', 'Tocca chi resta in gioco. Si parla da chi siede dopo il mazziere.',
+            `<div class="picks">${tableOrder().map(p =>
+                btn('starter', esc(p.name), 'pick', `data-id="${p.id}" aria-pressed="${state.round.starters.includes(p.id)}"`)).join('')}</div>`,
+            `${btn('cancelRound', 'Annulla mano')}${btn('afterWho', n ? 'Avanti' : 'Non gioca nessuno', 'main')}`);
+    },
+
+    reentry: () => {
+        const out = playersOut();
+        const inside = state.round.groups.map(g => `<li>
+            <span>${esc(joinNames(g.memberIds))}<small>${g.memberIds.length > 1 ? 'insieme' : 'da solo'}</small></span>
+            ${btn('ungroup', '×', 'square', `data-id="${g.id}" aria-label="Togli ${esc(joinNames(g.memberIds))}"`)}</li>`).join('');
+        const label = picked.length === 0 ? 'Tocca uno o più nomi'
+            : picked.length === 1 ? `${esc(joinNames(picked))} rientra da solo`
+            : `${esc(joinNames(picked))} rientrano insieme`;
+        return screen('Qualcuno rientra?', 'Tocca un nome per farlo rientrare da solo, o più nomi per farli rientrare insieme.',
+            `${out.length ? `<div class="picks">${out.map(id =>
+                btn('pick', esc(nameOf(id)), 'pick', `data-id="${id}" aria-pressed="${picked.includes(id)}"`)).join('')}</div>
+                ${btn('group', label, 'wide', picked.length ? '' : 'disabled')}` : ''}
+            <h3>In gioco</h3>
+            <ul class="inside">${state.round.starters.map(id => `<li><span>${esc(nameOf(id))}</span></li>`).join('')}${inside}</ul>`,
+            `${btn('toWho', 'Indietro')}${btn('afterReentry', state.round.groups.length ? 'Avanti' : 'Nessuno rientra', 'main')}`);
+    },
+
+    tricks: () => {
+        const { base, list, nextPot } = outcome();
+        const done = !state.round.winners.includes(null);
+        const rows = list.map(e => {
+            const name = esc(joinNames(e.memberIds));
+            const res = !done ? '' : e.tricks ? `<b class="win">${signed(e.prize)}</b>` : `<b class="lose">Bestia ${signed(-base)}</b>`;
+            return `<div class="trick-row"><p>${name}${res}</p>${[0, 1, 2].map(i =>
+                btn('trick', `${i + 1}ª`, 'trick', `data-id="${e.id}" data-i="${i}" aria-pressed="${state.round.winners[i] === e.id}" aria-label="${i + 1}ª presa a ${name}"`)).join('')}</div>`;
+        }).join('');
+        return screen('Chi ha fatto le prese?', 'Per ogni presa tocca chi l’ha vinta.',
+            `<div class="tricks">${rows}</div>
+            ${done ? `<p class="next">Prossimo piatto: <b>${nextPot ? euro(nextPot) : 'vuoto'}</b></p>` : ''}`,
+            `${btn('backFromTricks', 'Indietro')}${btn('settle', 'Chiudi la mano', 'main', done ? '' : 'disabled')}`);
+    },
+
+    result: () => {
+        const r = lastReport;
+        const title = r.nobody ? 'Non ha giocato nessuno'
+            : !r.losers.length ? 'Nessuna bestia'
+            : r.losers.length === 1 ? (r.losers[0].length > 1 ? `Bestia per ${esc(joinNames(r.losers[0]))}` : `${esc(joinNames(r.losers[0]))} fa bestia`)
+            : `${r.losers.length} bestie`;
+        const intro = r.nextPot ? `Il piatto passa da ${euro(r.base)} a ${euro(r.nextPot)}.` : `Il piatto da ${euro(r.base)} è stato diviso.`;
+        const rows = Object.entries(r.rows).map(([id, v]) => {
+            const c = v.win + v.lose;
+            return `<li><span>${esc(nameOf(id))}</span><b class="${tone(c)}">${signed(c)}</b></li>`;
+        }).join('');
+        return screen(title, intro,
+            `<ul class="scores">${rows}</ul><p class="intro">${esc(r.dealer)} ha messo la posta di ${euro(r.stake)}.</p>`,
+            `${btn('undo', 'Annulla mano')}${btn('home', 'Vai al punteggio', 'main')}`);
+    },
+
+    accounts: () => {
+        const { transfers, toPot } = computeSettlements();
+        const line = (from, to, c) => `<li><span>${esc(from)}<small>dà a</small>${esc(to)}</span><b>${euro(c)}</b></li>`;
+        const left = toPot.reduce((s, t) => s + t.c, 0);
+        return screen('Conti', transfers.length || toPot.length ? 'Se la partita finisse adesso:' : 'Nessuno deve niente a nessuno.',
+            `${transfers.length ? `<ul class="scores">${transfers.map(t => line(t.from, t.to, t.c)).join('')}</ul>` : ''}
+            ${toPot.length ? `<h3>Ancora nel piatto</h3>
+                <p class="intro">Questi ${euro(left)} sono già stati persi ma nessuno li ha ancora vinti. Giocate finché il piatto si svuota, oppure decidete come dividerli.</p>
+                <ul class="scores">${toPot.map(t => `<li><span>${esc(t.from)}<small>mette nel piatto</small></span><b>${euro(t.c)}</b></li>`).join('')}</ul>` : ''}`,
+            btn('home', 'Torna al punteggio', 'main'));
+    },
+
+    players: () => screen('Giocatori',
+        canEditPlayers() ? 'Chi lascia il tavolo resta nei conti con il suo punteggio.'
+            : 'Ora puoi solo correggere i nomi. Per aggiungere, togliere o spostare qualcuno il piatto deve essere vuoto.',
+        playersEditor(), btn('home', 'Torna al punteggio', 'main')),
+
+    confirmReset: () => screen('Nuova partita?', 'Punteggi, piatto e mani giocate si cancellano e non si possono recuperare.',
+        `<div class="stack">
+            ${btn('resetKeep', 'Ricomincia con gli stessi giocatori')}
+            ${btn('resetAll', 'Cancella anche i giocatori', 'danger')}
+        </div>`,
+        btn('home', 'Continua questa partita', 'main'))
+};
+
+function render(resetScroll = false) {
+    const old = $('view').querySelector('.body')?.scrollTop || 0;
+    $('view').innerHTML = views[state.view]();
+    $('view').querySelector('.body').scrollTop = resetScroll ? 0 : old;
+    renderPot();
+    message = '';
+    save();
+    keepAwake();
+}
+function go(view) {
+    state.view = view;
+    render(true);
+    $('view').querySelector('h2').focus({ preventScroll: true });
+}
+
+// ===== Schermo acceso durante la partita =====
+let wakeLock = null;
+async function keepAwake() {
+    if (!('wakeLock' in navigator) || document.hidden) return;
+    try {
+        if (state.locked && !wakeLock) {
+            wakeLock = 'pending';
+            wakeLock = await navigator.wakeLock.request('screen');
+            wakeLock.addEventListener('release', () => { wakeLock = null; });
+        } else if (!state.locked && wakeLock?.release) await wakeLock.release();
+    } catch { wakeLock = null; } // es. risparmio energetico
+}
+document.addEventListener('visibilitychange', keepAwake);
+
+// ===== Tocchi =====
+const actions = {
+    undo, startGame, startRound, afterWho, afterReentry,
+    settle: settleAndClose,
+    home: () => go('game'),
+    accounts: () => go('accounts'),
+    players: () => go('players'),
+    confirmReset: () => go('confirmReset'),
+    resetKeep: () => resetGame(true),
+    resetAll: () => resetGame(false),
+    cancelRound: undo, // rimette tutto com'era prima di iniziare la mano
+    toWho: () => go('who'),
+    backFromTricks: () => go(state.round.starters.length === state.players.length ? 'who' : 'reentry'),
+    up: d => { movePlayer(d.id, -1); render(); },
+    down: d => { movePlayer(d.id, 1); render(); },
+    remove: d => { removePlayer(d.id); render(); },
+    starter: d => { toggleStarter(d.id); render(); },
+    pick: d => { picked = picked.includes(d.id) ? picked.filter(x => x !== d.id) : [...picked, d.id]; render(); },
+    group: () => {
+        state.round.groups.push({ id: 'g' + uid(), memberIds: picked });
+        state.round.winners = [null, null, null];
+        picked = [];
+        render();
+    },
+    ungroup: d => {
+        state.round.groups = state.round.groups.filter(g => g.id !== d.id);
+        state.round.winners = [null, null, null];
+        render();
+    },
+    trick: d => { state.round.winners[d.i] = d.id; render(); }
+};
+
+document.addEventListener('DOMContentLoaded', () => {
+    const view = $('view');
+    view.addEventListener('click', e => {
+        const b = e.target.closest('button[data-act]');
+        if (!b) return;
+        const { act, id, i } = b.dataset;
+        const typedStake = $('stake')?.value;
+        actions[act]({ ...b.dataset });
+        if ($('stake') && typedStake !== undefined && act !== 'undo') $('stake').value = typedStake;
+        // dopo il ridisegno il fuoco torna sullo stesso pulsante (tastiera e lettori di schermo)
+        if (id) [...view.querySelectorAll(`[data-act="${act}"]`)].find(x => x.dataset.id === id && x.dataset.i === i)?.focus({ preventScroll: true });
+    });
+    view.addEventListener('submit', e => {
         e.preventDefault();
-        // assicuriamoci che i totali siano aggiornati
-        recomputeTotals();
-        openAccountsModal();
-    });
-
-    on($('addPlayerBtn'),'click',()=>{
+        const typedStake = $('stake')?.value;
         addPlayer($('newName').value);
-        $('newName').value='';
+        render();
+        if ($('stake')) $('stake').value = typedStake;
         $('newName').focus();
     });
-
-    on($('lockBtn'),'click',lockPlayers);
-    on($('startRound'),'click',startRound);
-
-    // impostazioni giocatori
-    on($('openSettings'),'click',(e)=>{
-        e.preventDefault();
-        openSettingsModal();
-    });
-
-    on($('settingsAddBtn'),'click',(e)=>{
-        e.preventDefault();
-        if(!canEditPlayers()) return;
-        const nm = $('settingsNewName').value.trim();
-        if(!nm) return;
-        state.players.push({id:uid(), name:nm, total:0});
-        $('settingsNewName').value='';
-        save(); render(); renderSettings();
-    });
-
-    // step 1 -> step 2
-    on($('participantsConfirm'),'click',e=>{
-        e.preventDefault();
-        $('participantsModal').close();
-
-        if(state.round.participants.size===0){
-            settleNoPlayers();
-            return;
-        }
-
-        const all=state.players.map(p=>p.id);
-        const parts=[...state.round.participants];
-        const nonp=all.filter(id=>!parts.includes(id));
-
-        if(nonp.length===0) openWinnersModal();
-        else openNonParticipantsModal();
-    });
-
-    // indietro: torna alla schermata partecipanti (mantiene scelte)
-    on($('npBack'),'click',e=>{
-        e.preventDefault();
-        $('npModal').close();
-        openParticipantsModal();
-    });
-
-    // avanti: np -> winners
-    on($('npNext'),'click',e=>{
-        e.preventDefault();
-        $('npModal').close();
-        openWinnersModal();
-    });
-
-    // winners -> settle
-    on($('winnersConfirm'),'click',e=>{
-        e.preventDefault();
-        $('winnersModal').close();
-        settleAndClose();
+    view.addEventListener('change', e => {
+        const p = state.players.find(x => x.id === e.target.dataset.rename);
+        if (!p) return;
+        const nm = e.target.value.trim();
+        if (nm && nm !== p.name) { remember(); p.name = nm; }
+        e.target.value = p.name;
+        renderPot();
+        save();
     });
 
     load();
     render();
-    save();
+
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 });

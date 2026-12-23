@@ -1,162 +1,163 @@
+@font-face{font-family:"Sansita";src:url("fonts/sansita-900.woff2") format("woff2");font-weight:900;font-display:swap}
+@font-face{font-family:"Asap";src:url("fonts/asap.woff2") format("woff2");font-weight:100 900;font-display:swap}
+
+/* Il piatto è l'unica cosa colorata; il resto è nero su bianco, come una carta. */
 :root{
-    --bg1:#fff7ed; --bg2:#fff0e0; --card:#ffffffcc; --border:#e5e7eb;
-    --text:#1f2937; --muted:#6b7280; --green:#10b981; --blue:#3b82f6; --red:#ef4444;
+    --gold:#ffc21a; --gold-dark:#b36b00; --gold-light:#ffe08a; --on-gold:#1a1408;
+    --bg:#fff; --text:#1a1408; --soft:#6a6253; --line:#ddd7ca; --fill:#f4f1e9;
+    --main:#1a1408; --on-main:#fff;
+    --win:#17703c; --lose:#c4261d;
+    color-scheme:light;
 }
-*{box-sizing:border-box}
-body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial;
-    background:linear-gradient(var(--bg1),var(--bg2));color:var(--text)}
-.container{max-width:1100px;margin:0 auto;padding:20px 16px}
-.topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:12px}
-h1{margin:0 0 4px;font-size:28px}
-
-.top-actions{display:flex;align-items:center;gap:10px}
-
-.grid{display:grid;gap:16px}
-@media(min-width:980px){.grid{grid-template-columns:1fr 1fr}}
-.card{background:var(--card);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
-    border:1px solid var(--border);border-radius:16px;box-shadow:0 1px 2px rgba(0,0,0,.06);padding:16px}
-.section-title{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-weight:600}
-.row{display:grid;gap:8px}
-@media(min-width:640px){.row.cols-3{grid-template-columns:1fr 1fr 1fr}.row.cols-2{grid-template-columns:1fr 1fr}}
-.small{font-size:12px}.muted{color:var(--muted)}
-input,select{width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:12px;outline:none}
-button{appearance:none;border:1px solid var(--border);background:white;border-radius:14px;padding:8px 12px;font-size:14px;cursor:pointer}
-button:hover{filter:brightness(.98)}
-.btn-primary{border-color:#fcd34d;background:#fff7ed}
-.btn-blue{border-color:#bfdbfe;background:#eff6ff}
-.btn-green{border-color:#a7f3d0;background:#ecfdf5}
-.btn-red{border-color:#fecaca;background:#fef2f2}
-.table{width:100%;border-collapse:collapse}
-.table th,.table td{padding:8px;border-bottom:1px solid var(--border);text-align:left}
-.table tfoot td{font-weight:700;border-top:2px solid var(--border)}
-.right{text-align:right}
-.scroll-x{overflow:auto}
-.pot-big{font-weight:700;font-size:22px}
-
-.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px}
-.item{background:#fff;border:1px solid var(--border);border-radius:12px;padding:8px}
-
-dialog{border:none;border-radius:16px;max-width:900px;width:clamp(320px,92vw,900px);padding:0}
-dialog::backdrop{background:rgba(0,0,0,.25)}
-.modal{padding:16px}
-.modal .footer{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
-.tag{display:inline-block;border:1px solid var(--border);border-radius:999px;padding:2px 8px;font-size:12px;background:#fff}
-
-/* cards selezionabili */
-.choice{
-    position:relative;
-    border:1px solid var(--border);
-    border-radius:12px;
-    padding:10px;
-    cursor:pointer;
-    user-select:none;
-    background:#fff;
-    text-align:left;
-}
-.choice.center{text-align:center}
-.choice:hover{background:#f9fafb}
-.choice.selected{outline:2px solid #bfdbfe; background:#eff6ff}
-.choice input[type="checkbox"]{position:absolute; inset:0; opacity:0; pointer-events:none}
-
-.winners-grid .list{grid-template-columns:1fr}
-.list.tight{gap:10px}
-
-/* Bestia sempre visibile in topbar */
-.pot-pill{
-    display:flex;
-    flex-direction:column;
-    align-items:flex-end;
-    justify-content:center;
-    padding:8px 12px;
-    border:2px solid #fbbf24;
-    background:#fffdf5;
-    border-radius:14px;
-    box-shadow:0 2px 6px rgba(0,0,0,0.08);
-    min-width:95px;
-}
-#potValTop{
-    font-size:18px;
-    font-weight:900;
-    color:#b45309;
-    text-shadow:1px 1px 3px rgba(0,0,0,0.18);
-}
-
-/* mini pulsanti in impostazioni */
-.icon-btn{
-    padding:6px 10px;
-    border-radius:12px;
-}
-/* ===== Header mobile-friendly + Bestia super visibile ===== */
-.appHeader{
-    position: sticky;
-    top: 0;
-    z-index: 50;
-    padding: 14px 12px 10px;
-    margin: 0 -16px 12px;
-    background: linear-gradient(var(--bg1), rgba(255,247,237,.92));
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    border-bottom: 1px solid var(--border);
-}
-
-.titleBlock h1{
-    font-size: 40px;
-    line-height: 1.05;
-    margin: 0 0 6px;
-    letter-spacing: -0.5px;
-}
-
-@media (max-width: 520px){
-    .titleBlock h1{ font-size: 42px; }
-}
-
-/* barra Bestia sticky */
-.potSticky{
-    margin-top: 10px;
-    border: 3px solid #fbbf24;
-    border-radius: 18px;
-    background: #fffdf5;
-    padding: 12px 14px;
-    box-shadow: 0 6px 18px rgba(0,0,0,0.10);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-}
-
-.potSticky-label{
-    font-weight: 700;
-    color: #6b7280;
-    letter-spacing: .5px;
-}
-
-.potSticky-value{
-    font-size: 34px;
-    font-weight: 900;
-    color: #b45309;
-    text-shadow: 2px 2px 5px rgba(0,0,0,0.18), 0 0 10px rgba(251,191,36,0.35);
-}
-
-/* pulsanti sotto */
-.headerActions{
-    margin-top: 10px;
-    display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
-    gap: 10px;
-}
-
-@media (max-width: 520px){
-    .headerActions{
-        grid-template-columns: 1fr 1fr;
+@media(prefers-color-scheme:dark){
+    :root{
+        --bg:#211d16; --text:#fbf6ea; --soft:#b9ae98; --line:#453e31; --fill:#302a20;
+        --main:#fbf6ea; --on-main:#1a1408;
+        --win:#6fd598; --lose:#ff9185;
+        color-scheme:dark;
     }
-    #resetBtn{ grid-column: 1 / -1; }
 }
 
-/* dialog/backdrop meno “scuro” così vedi la Bestia dietro */
-dialog::backdrop{
-    background: rgba(0,0,0,.12);
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+    margin:0; height:100dvh; overflow:hidden;
+    display:grid; grid-template-rows:auto minmax(0,1fr);
+    background:var(--bg); color:var(--text);
+    font:400 17px/1.4 "Asap",sans-serif;
+    -webkit-tap-highlight-color:transparent;
 }
-dialog{
-    max-height: 86vh;
-    overflow: auto;
+h1,h2,h3,p,ul,ol{margin:0;padding:0}
+ul,ol{list-style:none}
+
+/* ===== Piatto ===== */
+.pot{
+    background:var(--gold); color:var(--on-gold);
+    padding:calc(12px + env(safe-area-inset-top)) 20px 14px;
+    min-width:0;
+}
+.pot-top{display:flex;justify-content:space-between;gap:16px;font-size:17px;font-weight:600}
+.pot-top h1{font:inherit}
+.pot-top p{font-weight:500;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pot-value{
+    display:flex;align-items:baseline;gap:.12em;
+    font:900 min(calc(137vw / var(--digits,4)),clamp(60px,16dvh,150px))/1 "Sansita",sans-serif;
+    font-variant-numeric:lining-nums tabular-nums;
+    letter-spacing:-.02em;
+}
+.pot-euro{font-size:.5em}
+.pot-note{font-size:16px;font-weight:500;margin-top:8px}
+
+/* prima di iniziare il piatto è vuoto: lascia spazio alla lista dei giocatori */
+@media(max-width:699px){
+    .pot.idle .pot-value{font-size:60px}
+    .pot.idle .pot-coins{display:none}
+}
+
+/* una moneta per ogni posta: si stringono quando sono tante */
+.pot-coins{display:flex;height:30px;padding-right:12px;margin-top:4px}
+.pot-coins i{flex:0 1 24px;min-width:0;position:relative}
+.pot-coins i::before{
+    content:"";position:absolute;left:0;top:0;width:30px;height:30px;border-radius:50%;
+    background:radial-gradient(circle,var(--gold-dark) 0 3px,var(--gold-light) 3.5px 7px,var(--gold-dark) 7.5px 9px,var(--gold-light) 9.5px);
+    border:2px solid var(--on-gold);
+}
+
+/* ===== Schermate ===== */
+main{display:flex;flex-direction:column;min-height:0;min-width:0}
+.body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 20px 24px}
+.body>*{max-width:620px}
+h2{font:900 27px/1.15 "Sansita",sans-serif;outline:none}
+h3{font-size:17px;font-weight:700;margin:26px 0 6px}
+.intro{color:var(--soft);margin-top:4px;text-wrap:pretty}
+.message{margin-top:16px;padding:12px 14px;border-left:4px solid var(--lose);background:var(--fill);font-weight:600}
+
+.foot{
+    display:flex;gap:10px;
+    padding:12px 20px calc(12px + env(safe-area-inset-bottom));
+    border-top:1px solid var(--line);
+}
+.foot .main{flex:1}
+.foot.game{display:grid;grid-template-columns:repeat(3,1fr)}
+.foot.game .main{grid-column:1/-1}
+
+/* ===== Pulsanti e campi ===== */
+button,input{font:inherit;color:inherit}
+button{
+    -webkit-user-select:none;user-select:none;
+    min-height:48px;padding:8px 16px;border-radius:10px;
+    border:1.5px solid var(--line);background:transparent;
+    font-weight:600;cursor:pointer;touch-action:manipulation;
+}
+button:active:not(:disabled){transform:translateY(1px)}
+button:disabled{opacity:.42;cursor:default}
+:focus-visible{outline:3px solid var(--text);outline-offset:2px}
+button.main{min-height:56px;background:var(--main);border-color:var(--main);color:var(--on-main);font-size:19px}
+button.danger{color:var(--lose)}
+button.square{flex:none;width:48px;padding:0;font-size:21px;line-height:1}
+button.link{border:0;padding:0;margin-top:26px;color:var(--soft);text-decoration:underline;text-underline-offset:4px}
+button.wide{width:100%;margin-top:12px;border-color:var(--text)}
+input{width:100%;min-width:0;min-height:48px;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg)}
+.stack{display:grid;gap:10px;margin-top:18px}
+
+/* ===== Giocatori ===== */
+.add{display:flex;gap:8px;margin-top:16px}
+.editor{counter-reset:p;margin-top:10px}
+.editor li{counter-increment:p;display:flex;align-items:center;gap:6px;padding:5px 0}
+.editor li::before{content:counter(p);width:20px;font-weight:700;color:var(--soft)}
+.stake{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line);font-weight:600}
+.stake span{display:flex;align-items:center;gap:8px;width:120px}
+
+.install{margin-top:22px;padding:14px 16px;border-radius:10px;background:var(--fill)}
+.install h3{margin:0 0 2px}
+
+/* ===== Punteggio ===== */
+.scores,.inside{margin-top:8px}
+.scores li,.inside li{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:50px;border-bottom:1px solid var(--line);font-size:19px}
+.scores span,.inside span{min-width:0;overflow-wrap:anywhere}
+.scores small,.inside small{font-size:15px;color:var(--soft);margin:0 8px}
+.scores b{font-size:21px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dealer span{font-weight:700}
+.dealer small{font-weight:600;color:var(--on-gold);background:var(--gold);border-radius:4px;padding:2px 7px}
+.win{color:var(--win)} .lose{color:var(--lose)} .zero{color:var(--soft)}
+
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;min-width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:8px 0 8px 16px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line);font-size:16px}
+th{font-weight:600;color:var(--soft)}
+th:first-child{padding-left:0;text-align:left}
+
+/* ===== Mano ===== */
+.picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px;margin-top:16px}
+.pick{min-height:60px;font-size:19px;overflow-wrap:anywhere}
+[aria-pressed="true"]{background:var(--gold);border-color:var(--on-gold);color:var(--on-gold)}
+.tricks{margin-top:8px}
+.trick-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:12px 0;border-bottom:1px solid var(--line)}
+.trick-row p{grid-column:1/-1;display:flex;justify-content:space-between;gap:12px;font-size:19px;font-weight:600}
+.trick{font-size:19px}
+.next{margin-top:16px;font-size:19px}
+
+/* ===== Schermi larghi e telefono in orizzontale: piatto a sinistra ===== */
+@media(min-width:700px){
+    body{grid-template:minmax(0,1fr)/minmax(280px,42%) minmax(0,1fr)}
+    .pot{display:flex;flex-direction:column;padding:28px 32px;padding-left:calc(32px + env(safe-area-inset-left));overflow:hidden}
+    .pot-top{flex-direction:column;gap:2px;font-size:20px}
+    .pot-top p{text-align:left}
+    .pot-value{margin-top:auto;font-size:min(calc(50vw / var(--digits,4)),30dvh,230px)}
+    .pot-note{font-size:19px;margin-bottom:auto;text-wrap:balance}
+    .body{padding:28px 32px}
+    .foot{padding-inline:32px}
+}
+/* poco spazio in altezza (tastiera aperta) */
+@media(max-height:480px){
+    .pot{padding-top:calc(8px + env(safe-area-inset-top));padding-bottom:8px}
+    .pot-coins{display:none}
+    .foot{padding-top:8px;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+}
+@media(max-height:480px) and (max-width:699px){.pot-note{display:none}}
+
+@media(prefers-reduced-motion:no-preference){
+    .bump{animation:bump .45s cubic-bezier(.2,1.6,.4,1)}
+    @keyframes bump{from{transform:scale(1.18)}}
+    .bump{transform-origin:left bottom;display:inline-block}
 }
