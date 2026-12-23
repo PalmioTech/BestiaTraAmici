@@ -1,5 +1,5 @@
 // A ogni rilascio aumenta il numero qui e in index.html (?v=): i telefoni scaricano i file nuovi.
-const V = 3;
+const V = 4;
 const CACHE = `bestia-v${V}`;
 const ASSETS = [
     './',

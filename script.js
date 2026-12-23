@@ -205,16 +205,14 @@ const playersOut = () => tableOrder().map(p => p.id)
 
 function afterWho() {
     picked = [];
-    if (state.round.starters.length === 0) return settleNoPlayers();
+    if (state.round.starters.length === 0) return skipHand();
     if (state.round.starters.length === state.players.length) return go('tricks');
     go('reentry');
 }
 
 function afterReentry() {
-    if (entities().length < 2) {
-        message = `Per ora gioca solo ${joinNames(entities()[0].memberIds)}. Fai rientrare qualcuno oppure annulla la mano.`;
-        return render();
-    }
+    // uno solo ha le carte buone e nessuno rientra: la mano non si gioca
+    if (entities().length < 2) return skipHand();
     go('tricks');
 }
 
@@ -278,10 +276,11 @@ function settleAndClose() {
     go('result');
 }
 
-// Nessuno gioca: il mazziere mette la posta e il piatto cresce
-function settleNoPlayers() {
+// Mano non giocata (nessuno, o uno solo, vuole giocare):
+// il mazziere mette la posta, il piatto cresce e le carte passano al prossimo
+function skipHand() {
     const base = cents(state.round.basePot), stake = cents(state.gameStake), dealer = currentDealer();
-    lastReport = { rows: {}, base, nextPot: base + stake, losers: [], dealer: dealer.name, stake, nobody: true };
+    lastReport = { rows: {}, base, nextPot: base + stake, losers: [], dealer: dealer.name, stake, skipped: true };
     closeHand(base, { [dealer.id]: -stake }, base + stake);
     go('result');
 }
@@ -442,19 +441,21 @@ const views = {
 
     reentry: () => {
         const out = playersOut();
+        const alone = entities().length < 2;
         const inside = state.round.groups.map(g => `<li>
             <span>${esc(joinNames(g.memberIds))}<small>${g.memberIds.length > 1 ? 'insieme' : 'da solo'}</small></span>
             ${btn('ungroup', '×', 'square', `data-id="${g.id}" aria-label="Togli ${esc(joinNames(g.memberIds))}"`)}</li>`).join('');
         const label = picked.length === 0 ? 'Tocca uno o più nomi'
             : picked.length === 1 ? `${esc(joinNames(picked))} rientra da solo`
             : `${esc(joinNames(picked))} rientrano insieme`;
-        return screen('Qualcuno rientra?', 'Tocca un nome per farlo rientrare da solo, o più nomi per farli rientrare insieme.',
+        return screen('Qualcuno rientra?', (alone ? `Per ora gioca solo ${esc(joinNames(state.round.starters))}: se nessuno rientra, la mano non si gioca. ` : '')
+            + 'Tocca un nome per farlo rientrare da solo, o più nomi per farli rientrare insieme.',
             `${out.length ? `<div class="picks">${out.map(id =>
                 btn('pick', esc(nameOf(id)), 'pick', `data-id="${id}" aria-pressed="${picked.includes(id)}"`)).join('')}</div>
                 ${btn('group', label, 'wide', picked.length ? '' : 'disabled')}` : ''}
             <h3>In gioco</h3>
             <ul class="inside">${state.round.starters.map(id => `<li><span>${esc(nameOf(id))}</span></li>`).join('')}${inside}</ul>`,
-            `${btn('toWho', 'Indietro')}${btn('afterReentry', state.round.groups.length ? 'Avanti' : 'Nessuno rientra', 'main')}`);
+            `${btn('toWho', 'Indietro')}${btn('afterReentry', state.round.groups.length ? 'Avanti' : alone ? 'La mano non si gioca' : 'Nessuno rientra', 'main')}`);
     },
 
     tricks: () => {
@@ -474,7 +475,7 @@ const views = {
 
     result: () => {
         const r = lastReport;
-        const title = r.nobody ? 'Non ha giocato nessuno'
+        const title = r.skipped ? 'Mano non giocata'
             : !r.losers.length ? 'Nessuna bestia'
             : r.losers.length === 1 ? (r.losers[0].length > 1 ? `Bestia per ${esc(joinNames(r.losers[0]))}` : `${esc(joinNames(r.losers[0]))} fa bestia`)
             : `${r.losers.length} bestie`;
@@ -484,7 +485,7 @@ const views = {
             return `<li><span>${esc(nameOf(id))}</span><b class="${tone(c)}">${signed(c)}</b></li>`;
         }).join('');
         return screen(title, intro,
-            `<ul class="scores">${rows}</ul><p class="intro">${esc(r.dealer)} ha messo la posta di ${euro(r.stake)}.</p>`,
+            `<ul class="scores">${rows}</ul><p class="intro">${esc(r.dealer)} ha messo la posta di ${euro(r.stake)}. Ora fa le carte ${esc(currentDealer().name)}.</p>`,
             `${btn('undo', 'Annulla mano')}${btn('home', 'Vai al punteggio', 'main')}`);
     },
 
