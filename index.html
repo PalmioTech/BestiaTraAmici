@@ -17,15 +17,32 @@
     <meta name="apple-mobile-web-app-title" content="Bestia" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 
+    <script>
+        // App aggiunta alla Home dell'iPhone: iOS a volte dichiara 0 px di spazio in alto anche quando
+        // l'ora e la batteria coprono la pagina. Qui si fissa un minimo (usato da --top in style.css).
+        if (navigator.standalone === true) {
+            const root = document.documentElement;
+            const setTop = () => {
+                const notch = Math.max(screen.width, screen.height) >= 800; // senza tasto Home
+                const covered = innerHeight >= Math.max(screen.width, screen.height) - 5; // pagina fin sotto l'ora
+                root.style.setProperty('--top-min', (covered ? (notch ? 62 : 20) : (notch ? 44 : 16)) + 'px');
+            };
+            root.classList.add('ios-app');
+            setTop();
+            addEventListener('resize', setTop);
+        }
+    </script>
     <link rel="preload" href="fonts/chonburi.woff2" as="font" type="font/woff2" crossorigin />
     <!-- A ogni rilascio aumenta ?v= qui e in sw.js, così nessuno vede file vecchi mescolati ai nuovi -->
-    <link rel="stylesheet" href="style.css?v=7" />
-    <script src="vendor/qrcode.js?v=7" defer></script>
-    <script src="config.js?v=7" defer></script>
-    <script src="live.js?v=7" defer></script>
-    <script src="script.js?v=7" defer></script>
+    <link rel="stylesheet" href="style.css?v=8" />
+    <script src="vendor/qrcode.js?v=8" defer></script>
+    <script src="config.js?v=8" defer></script>
+    <script src="live.js?v=8" defer></script>
+    <script src="script.js?v=8" defer></script>
 </head>
 <body>
+<!-- Fascia a tinta unita dietro ora e batteria: evita la sfocatura di iOS (vedi style.css) -->
+<div class="status-band" aria-hidden="true"></div>
 <!-- Il piatto sta fuori da #view: nessuna schermata può coprirlo -->
 <header class="pot" id="pot">
     <div class="pot-top">

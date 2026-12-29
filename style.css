@@ -16,6 +16,24 @@
     color-scheme:dark;
 }
 
+/* Spazio in alto da lasciare libero per ora, batteria e Dynamic Island */
+:root{--top:env(safe-area-inset-top)}
+.status-band{display:none}
+@media(orientation:portrait) and (max-width:699px){
+    .ios-app{--top:max(env(safe-area-inset-top),var(--top-min,0px))}
+    /* iOS non sfoca la barra se dietro trova un elemento fisso, largo quanto lo schermo e a tinta unita */
+    .ios-app .status-band{
+        display:block;position:fixed;z-index:5;top:0;left:0;right:0;
+        height:calc(var(--top) + 2px);background-color:var(--felt-dark);
+    }
+    /* la fascia sfuma nel panno, così non si vede lo stacco */
+    .ios-app .pot{
+        background:
+            linear-gradient(var(--felt-dark) var(--top),transparent calc(var(--top) + 70px)),
+            radial-gradient(120% 95% at 50% 55%,var(--felt-lit),var(--felt) 52%,var(--felt-dark) 100%);
+    }
+}
+
 *{box-sizing:border-box}
 html,body{height:100%}
 body{
@@ -31,14 +49,14 @@ ul,ol{list-style:none}
 /* ===== Piatto ===== */
 .pot{
     position:relative; min-width:0;
-    padding:calc(18px + env(safe-area-inset-top)) 24px 28px;
+    padding:calc(18px + var(--top)) 24px 28px;
     color:var(--ivory);
     background:radial-gradient(120% 95% at 50% 42%,var(--felt-lit),var(--felt) 52%,var(--felt-dark) 100%);
 }
 /* la riga stampata sul panno */
 .pot::before{
     content:"";position:absolute;pointer-events:none;
-    inset:calc(8px + env(safe-area-inset-top)) 8px 18px;
+    inset:calc(8px + var(--top)) 8px 18px;
     border:1.5px solid var(--line-print);border-radius:20px;opacity:.6;
 }
 /* il bordo in legno del tavolo */
@@ -176,7 +194,7 @@ button.live{min-height:44px}
 }
 /* poco spazio in altezza (tastiera aperta) */
 @media(max-height:480px){
-    .pot{padding-top:calc(14px + env(safe-area-inset-top));padding-bottom:22px}
+    .pot{padding-top:calc(14px + var(--top));padding-bottom:22px}
     .pot-coins{display:none}
     .foot{padding-top:8px;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
 }
