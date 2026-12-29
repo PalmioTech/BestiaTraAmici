@@ -349,7 +349,7 @@ function renderPot() {
         $('potNote').textContent = `Ogni presa vale ${each}. Chi fa bestia paga ${euro(pot)}.`;
     }
 
-    // una moneta per ogni posta contenuta nel piatto
+    // una fiche per ogni posta contenuta nel piatto
     const n = Math.min(40, Math.round(pot / stake));
     const box = $('potCoins');
     while (box.children.length > n) box.lastChild.remove();
