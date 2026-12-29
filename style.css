@@ -1,5 +1,5 @@
-@font-face{font-family:"Sansita";src:url("fonts/sansita-900.woff2") format("woff2");font-weight:900;font-display:swap}
-@font-face{font-family:"Asap";src:url("fonts/asap.woff2") format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Chonburi";src:url("fonts/chonburi.woff2") format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"Jost";src:url("fonts/jost.woff2") format("woff2");font-weight:100 900;font-display:swap}
 
 /* Sala da poker: panno verde sotto la lampada, legno scuro intorno, fiches rosse,
    carte avorio e ottone. Il verde è solo del piatto. */
@@ -22,7 +22,7 @@ body{
     margin:0; height:100dvh; overflow:hidden;
     display:grid; grid-template-rows:auto minmax(0,1fr);
     background:var(--bg); color:var(--text);
-    font:400 17px/1.4 "Asap",sans-serif;
+    font:400 18px/1.4 "Jost",sans-serif;
     -webkit-tap-highlight-color:transparent;
 }
 h1,h2,h3,p,ul,ol{margin:0;padding:0}
@@ -50,13 +50,13 @@ ul,ol{list-style:none}
 .pot-top h1{font:inherit}
 .pot-top p{font-weight:500;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pot-value{
-    display:flex;align-items:baseline;gap:.12em;
-    font:900 min(calc(137vw / var(--digits,4)),clamp(60px,16dvh,150px))/1 "Sansita",sans-serif;
+    display:flex;align-items:baseline;gap:.07em;
+    font:400 min(calc(122vw / var(--digits,4)),clamp(60px,16dvh,150px))/1 "Chonburi",serif;
     font-variant-numeric:lining-nums tabular-nums;
-    letter-spacing:-.02em;
+    letter-spacing:-.025em;
 }
 .pot-euro{font-size:.5em}
-.pot-note{font-size:16px;font-weight:500;margin-top:8px}
+.pot-note{font-size:clamp(14px,3.92vw,17px);font-weight:500;margin-top:8px;text-wrap:balance}
 
 /* prima di iniziare il piatto è vuoto: lascia spazio alla lista dei giocatori */
 @media(max-width:699px){
@@ -80,7 +80,7 @@ ul,ol{list-style:none}
 main{display:flex;flex-direction:column;min-height:0;min-width:0}
 .body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 20px 24px}
 .body>*{max-width:620px}
-h2{font:900 27px/1.15 "Sansita",sans-serif;outline:none}
+h2{font:400 25px/1.2 "Chonburi",serif;outline:none}
 h3{font-size:17px;font-weight:700;margin:26px 0 6px}
 .intro{color:var(--soft);margin-top:4px;text-wrap:pretty}
 .message{margin-top:16px;padding:12px 14px;border-left:4px solid var(--lose);background:var(--fill);font-weight:600}
@@ -117,7 +117,7 @@ input{width:100%;min-width:0;min-height:48px;padding:8px 12px;border:1.5px solid
 .add{display:flex;gap:8px;margin-top:16px}
 .editor{counter-reset:p;margin-top:10px}
 .editor li{counter-increment:p;display:flex;align-items:center;gap:6px;padding:5px 0}
-.editor li::before{content:counter(p);width:20px;font-weight:700;color:var(--soft)}
+.editor li::before{content:counter(p);flex:none;width:20px;font-weight:700;color:var(--soft)}
 .stake{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line);font-weight:600}
 .stake span{display:flex;align-items:center;gap:8px;width:120px}
 
@@ -136,7 +136,7 @@ input{width:100%;min-width:0;min-height:48px;padding:8px 12px;border:1.5px solid
 
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;min-width:100%;font-variant-numeric:tabular-nums}
-th,td{padding:8px 0 8px 16px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line);font-size:16px}
+th,td{padding:8px 0 8px 12px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line);font-size:16px}
 th{font-weight:600;color:var(--soft)}
 th:first-child{padding-left:0;text-align:left}
 
@@ -169,7 +169,7 @@ button.live{min-height:44px}
     .pot::after{left:auto;top:0;width:12px;height:auto;background:linear-gradient(90deg,var(--rail-lit),var(--rail) 45%,#2a120a)}
     .pot-top{flex-direction:column;gap:2px;font-size:20px}
     .pot-top p{text-align:left}
-    .pot-value{margin-top:auto;font-size:min(calc(50vw / var(--digits,4)),30dvh,230px)}
+    .pot-value{margin-top:auto;font-size:min(calc(43vw / var(--digits,4)),30dvh,230px)}
     .pot-note{font-size:19px;margin-bottom:auto;text-wrap:balance}
     .body{padding:28px 32px}
     .foot{padding-inline:32px}
